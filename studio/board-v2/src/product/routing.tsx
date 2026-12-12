@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, useRef, type ReactNode } from "react";
 
-export const VUES = ["accueil", "board", "agents", "missions", "connaissances", "references", "fichiers", "analytique", "configuration"] as const;
+export const VUES = ["projets", "accueil", "board", "agents", "missions", "connaissances", "references", "fichiers", "analytique", "configuration"] as const;
 export type Vue = typeof VUES[number];
 function lireVue(): Vue {
   const v = new URLSearchParams(location.search).get("vue");

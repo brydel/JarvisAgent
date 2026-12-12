@@ -21,7 +21,7 @@ async function json<T>(chemin: string, init?: RequestInit): Promise<T> {
   if (!r.ok) throw new ErreurApi(data.erreur || `erreur ${r.status}`, r.status);
   return data as T;
 }
-const poster = <T,>(chemin: string, corps: unknown) =>
+export const poster = <T,>(chemin: string, corps: unknown) =>
   json<T>(chemin, { method: "POST", headers: ENTETE, body: JSON.stringify(corps) });
 
 export interface NouvelObjet {
@@ -206,11 +206,11 @@ export class SourceDemo implements Source {
     return this.reglagesDemo;
   }
   private etat: EtatBoard;
-  private compteur = 0;
+  // Le graphe global indexe les cartes de tous les projets par leur seul identifiant.
+  private static compteur = 0;
   private commentairesDemo = new Map<string, { id: string; auteur: string; texte: string; cree: number }[]>();
   private id(p: string) {
-    this.compteur += 1;
-    return `${p}-demo${String(this.compteur).padStart(7, "0")}`;
+    return `${p}-demo${String(++SourceDemo.compteur).padStart(7, "0")}`;
   }
   /** Le résumé des relations est calculé ici comme le fait le serveur (relations/effets.ts) : la démo n'a pas de serveur. */
   private avecRelations(objets: ObjetBoard[]): ObjetBoard[] {
@@ -241,7 +241,7 @@ export class SourceDemo implements Source {
     const id = this.id("BO");
     const z = Math.max(0, ...this.etat.objets.map((x) => x.z)) + 1;
     this.etat.objets.push({
-      id, type: o.type, espace: "accueil", contenu: o.contenu ?? "", x: o.x, y: o.y, largeur: o.largeur, hauteur: o.hauteur,
+      id, type: o.type, espace: this.espace, contenu: o.contenu ?? "", x: o.x, y: o.y, largeur: o.largeur, hauteur: o.hauteur,
       z, priorite: o.priorite ?? "", meta: o.meta ?? {}, asset_id: o.asset_id ?? null, asset: o.asset_id ? this.assets.get(o.asset_id) ?? null : null,
       mission_id: null, parent_id: null, verrouille: 0, version: 1, cree: Date.now() / 1000, maj: Date.now() / 1000,
     });
@@ -260,6 +260,10 @@ export class SourceDemo implements Source {
   }
   private supprimes = new Map<string, ObjetBoard>();
   private liensSupprimes = new Map<string, LienBoard>();
+  /** Un Board visité par URL reste vierge tant qu’aucune carte n’y a été déposée. */
+  get vierge(): boolean {
+    return this.etat.objets.length === 0 && this.supprimes.size === 0;
+  }
   async supprimer(ids: string[], restaurer = false) {
     if (restaurer) {
       for (const id of ids) {

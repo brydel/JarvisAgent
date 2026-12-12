@@ -36,6 +36,7 @@ import sqlite3
 import sys
 import threading
 import time
+import unicodedata
 from pathlib import Path
 from typing import Callable, Iterator
 
@@ -1061,10 +1062,26 @@ def valider_meta_tableau(type_: str, meta: dict | None) -> None:
         raise MissionError("board", erreur)
 
 
+def _verifier_espace_libre(c, tenant_id: str, espace: str) -> None:
+    """Vérifier et créer sous le même verrou. SQLite sérialise déjà les écritures par BEGIN IMMEDIATE."""
+    if backend().nom == "postgres":
+        c.execute("SELECT tenant_id FROM reglages_tenant WHERE tenant_id=? FOR UPDATE", (tenant_id,))
+    try:
+        noms = set(config.projects()) if tenant_id == TENANT_LOCAL else set()
+    except (OSError, ValueError, TypeError, AttributeError) as exc:
+        # Contrairement à la consultation, la création exige de pouvoir exclure tout doublon.
+        raise MissionError("registre", "Le registre des projets est illisible. Vérifiez sa configuration.") from exc
+    noms.update(r["espace"] for r in c.execute(
+        "SELECT DISTINCT espace FROM board_objets WHERE tenant_id=? AND supprime=0", (tenant_id,)))
+    cle = espace.casefold()
+    if any(unicodedata.normalize("NFC", n.strip()).casefold() == cle for n in noms):
+        raise MissionError("conflit", "Un projet porte déjà ce nom. Ouvrez-le ou choisissez un autre nom.")
+
+
 def board_ajouter(tenant_id: str, espace: str, type_: str, contenu: str, *, auteur: str, x: float = 0, y: float = 0,
                   largeur: float = 0, hauteur: float = 0, priorite: str = "", meta: dict | None = None,
                   asset_id: str | None = None, mission_id: str | None = None, analyser: bool | None = None,
-                  contextualiser: bool = False, now: float | None = None) -> dict:
+                  contextualiser: bool = False, nouvel_espace: bool = False, now: float | None = None) -> dict:
     """Ajoute un objet au Board. Si le tenant l'autorise, déclenche une mission d'analyse (L1, sans effet externe).
     Le contenu est une DONNÉE : il est transmis à la tâche comme document à analyser, jamais comme consigne.
     `analyser` : None = règle par type (note, texte, lien) ; False = jamais (ex. lien collé dans le Board V2)."""
@@ -1074,7 +1091,13 @@ def board_ajouter(tenant_id: str, espace: str, type_: str, contenu: str, *, aute
         raise MissionError("board", "contenu vide ou trop long (50 000 caractères au plus)")
     if priorite not in PRIORITES:
         raise MissionError("board", f"priorité inconnue : {priorite}")
-    meta_txt = json.dumps(meta or {}, ensure_ascii=False)
+    # Seule la carte qui ouvre l'espace est un brief initial, jamais sa copie.
+    meta = dict(meta or {})
+    if nouvel_espace:
+        meta["brief_initial"] = True
+    else:
+        meta.pop("brief_initial", None)
+    meta_txt = json.dumps(meta, ensure_ascii=False)
     if len(meta_txt) > 20_000:
         raise MissionError("board", "métadonnées trop volumineuses")
     valider_meta_tableau(type_, meta)
@@ -1083,6 +1106,8 @@ def board_ajouter(tenant_id: str, espace: str, type_: str, contenu: str, *, aute
     oid = _id("BO")
     with transaction(tenant_id) as c:
         reglages = _reglages(c, tenant_id)
+        if nouvel_espace:
+            _verifier_espace_libre(c, tenant_id, espace)
         if asset_id and not c.execute("SELECT 1 FROM board_assets WHERE id=? AND tenant_id=?",
                                       (asset_id, tenant_id)).fetchone():
             raise MissionError("inconnue", f"fichier inconnu : {asset_id}")

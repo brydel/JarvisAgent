@@ -25,10 +25,12 @@ import struct
 import subprocess
 import tempfile
 import time
+import unicodedata
 from pathlib import Path
 
 from . import board_relations, board_relectures, board_tableau, config
-from .missions import MissionError, PRIORITES, _curseur, _evenement, _id, reference_travail, transaction, _connecter
+from .missions import (MissionError, PRIORITES, TENANT_LOCAL, _connecter, _curseur, _evenement, _id,
+                       board_ajouter, reference_travail, transaction)
 
 ESPACE_MAX = 80
 MO = 1024 * 1024
@@ -37,7 +39,7 @@ GEOMETRIE_MAX = 100_000.0
 TAILLE_MIN, TAILLE_MAX = 40.0, 4000.0
 CHAMPS_MAJ = ("x", "y", "largeur", "hauteur", "z", "priorite", "meta", "contenu", "verrouille", "parent_id")
 STYLES_LIEN = ("defaut", "inspire", "alimente", "utilise", "depend")
-CLES_CHEF = ("jarvis_resume", "propositions", "jarvis_mission")  # écrites par le moteur seul
+CLES_CHEF = ("jarvis_resume", "propositions", "jarvis_mission", "brief_initial")  # écrites par le moteur seul
 
 
 # --- Reconnaissance du type par les octets ---------------------------------------------------------------
@@ -290,9 +292,10 @@ def mettre_a_jour(tenant_id: str, objet_id: str, champs: dict, *, version: int |
                     "SELECT 1 FROM board_objets WHERE id=? AND tenant_id=? AND type='dossier' AND supprime=0",
                     (propres["parent_id"], tenant_id)).fetchone():
                 raise MissionError("board", "dossier parent inconnu")
-        if "meta" in propres:  # résumé et propositions appartiennent au chef : un client (même périmé) ne les efface pas
-            ancienne = json.loads(o["meta"] or "{}")
+        ancienne = json.loads(o["meta"] or "{}") if "meta" in propres or "contenu" in propres else {}
+        if "meta" in propres:
             nouvelle = json.loads(propres["meta"])
+            nouvelle.pop("brief_initial", None)
             nouvelle.update({k: ancienne[k] for k in CLES_CHEF if k in ancienne})
             erreur = board_tableau.verifier(o["type"], nouvelle)  # formes, traits, flèches : apparence bornée
             if erreur:
@@ -306,7 +309,9 @@ def mettre_a_jour(tenant_id: str, objet_id: str, champs: dict, *, version: int |
                   (*colonnes.values(), now, objet_id, tenant_id))
         _evenement(c, tenant_id, "board_maj", now=now, objet_id=objet_id, champs=sorted(propres), par=par,
                    espace=o["espace"], version=o["version"] + 1)
+        # Le brief initial attend toujours la commande « Analyser avec Jarvis », même après renommage.
         a_contextualiser = ("contenu" in propres and o["type"] in ("note", "texte") and not o["mission_id"]
+                            and not ancienne.get("brief_initial")
                             and propres["contenu"].strip() not in ("", "Nouvelle note"))
     if a_contextualiser:  # première vraie écriture d'une note créée vide : le chef la lit
         from . import missions
@@ -383,6 +388,25 @@ def nom_espace(v: object) -> str:
     return propre or "accueil"
 
 
+def creer_espace(tenant_id: str, nom: object, brief: object) -> dict:
+    """Un projet du Studio existe dès sa première carte, sans déclencher le chef."""
+    if not isinstance(nom, str) or not nom.isprintable():
+        raise MissionError("board", "Indiquez un nom de projet sans caractère de contrôle.")
+    nom = unicodedata.normalize("NFC", nom.strip())
+    if not 1 <= len(nom) <= ESPACE_MAX:
+        raise MissionError("board", f"Le nom du projet doit contenir entre 1 et {ESPACE_MAX} caractères.")
+    if nom.casefold() == "accueil":
+        raise MissionError("board", "Le nom « accueil » est réservé.")
+    if not isinstance(brief, str) or not brief.strip() or len(brief) > 4000:
+        raise MissionError("board", "Le brief du projet doit contenir entre 1 et 4 000 caractères.")
+    if any(unicodedata.category(ch) in ("Cc", "Cs") and ch not in "\r\n\t" for ch in brief):
+        raise MissionError("board", "Le brief doit être du texte brut.")
+    carte = board_ajouter(tenant_id, nom, "note", brief.strip(), auteur="studio", x=180, y=160,
+                          largeur=420, hauteur=320, meta={"titre": "Brief du projet"},
+                          analyser=False, nouvel_espace=True)
+    return {"espace": nom, "objet_id": carte["objet_id"]}
+
+
 def espaces(tenant_id: str) -> list[dict]:
     """Boards existants + projets Jarvis connus (chacun a son Board, créé au premier dépôt)."""
     from . import config
@@ -393,7 +417,7 @@ def espaces(tenant_id: str) -> list[dict]:
     finally:
         c.close()
     try:
-        projets = config.projects()
+        projets = config.projects() if tenant_id == TENANT_LOCAL else {}
     except Exception:  # noqa: BLE001 — un fichier de projets illisible ne bloque pas le Board
         projets = {}
     noms = {"accueil", *comptes, *projets}

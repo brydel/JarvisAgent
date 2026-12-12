@@ -99,7 +99,8 @@ function Accueil({ data, demo, composer }: { data: ProductData; demo: boolean; c
         <h1>Cadre une mission sur le Board, tes agents la mènent</h1>
         <p className="p-lead">Rassemble notes, liens et fichiers sur le canevas, relie-les par des flèches, puis confie la mission à des rôles que tu peux lire et corriger. Envoyer, publier ou modifier tes fichiers attend toujours ton accord, avec Claude Code comme avec Codex.</p>
         <div className="p-hero-actions"><button className="p-button p-primary" onClick={() => composer()}>Cadrer une mission</button>
-          <button className="p-button p-quiet" onClick={() => aller("board")}>Ouvrir mon Board</button></div>
+          <button className="p-button p-quiet" onClick={() => aller("board")}>Ouvrir mon Board</button>
+          <button className="p-button p-quiet" onClick={() => aller("projets")}>Mes projets</button></div>
       </div>
       <div className="p-formation" aria-label="Plan de situation de ton Board">
         <div className="p-plan-tete"><strong>Ton Board</strong>{!vide && <span className="tab-num">{pluriel(cartes, "carte")} · {pluriel(relations, "relation")}</span>}</div>
@@ -115,7 +116,7 @@ function Accueil({ data, demo, composer }: { data: ProductData; demo: boolean; c
       </div>
     </section>
     <section className="p-start">
-      <div className="p-section-title"><div><h2>Intentions de départ</h2><p>Choisis-en une : Jarvis prépare le cadrage, rien n'est envoyé</p></div></div>
+      <div className="p-section-title"><div><h2>Intentions de départ</h2><p>Choisis-en une : Roseline prépare le cadrage, rien n'est envoyé</p></div></div>
       <div className="p-intents">{choices.map(({ title, text, prompt }) => <button key={title} onClick={() => composer(prompt)}>
         <h3>{title}</h3><p>{text}</p></button>)}</div>
     </section>
@@ -225,7 +226,7 @@ function Atelier({ catalogue, demo, recherche, refresh, notifier }: { catalogue:
     <div className={`p-agent-workspace ${current ? "with-editor" : ""}`}>
       <div className="p-agent-grid">{filtered.map(a => <button key={a.nom} className={`p-agent-card ${a.nom === selected ? "selected" : ""}`} onClick={() => setSelected(a.nom)} aria-pressed={a.nom === selected}>
         <Avatar id={a.nom} role={a.nom} taille={40} titre={a.titre}/>
-        <span className="p-agent-nom"><h2>{a.titre}</h2><p>{a.resume || "Un rôle spécialisé de ton équipe Jarvis"}</p></span>
+        <span className="p-agent-nom"><h2>{a.titre}</h2><p>{a.resume || "Un rôle spécialisé de ton équipe Roseline"}</p></span>
         <span className="p-agent-meta"><span className="p-agent-team">{a.equipe}</span><span className="p-provider">{MOTEURS[a.fournisseur] ?? "Codex"}</span>
           <span className="p-agent-niveau tab-num">Niveau {a.niveau}</span>{a.candidats.some(c => c.statut === "canari") && <Statut etat="canari">Essai en cours</Statut>}</span>
       </button>)}{!filtered.length && <EtatVide titre="Aucun agent dans cette sélection" texte="Essaie une autre équipe ou un autre mot-clé"/>}</div>

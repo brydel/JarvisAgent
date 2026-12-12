@@ -87,6 +87,26 @@
   --shadow-lift: 0 8px 24px rgba(0, 0, 0, 0.32);
   --shadow-selection: 0 0 0 2px var(--encre);
   --shadow-adhesif: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 16px rgba(0, 0, 0, 0.28);
+  --rl-papier: #080F1C;
+  --rl-titre: #F8F4EF;
+  --rl-texte: #C8D1DF;
+  --rl-discret: #A9B9CF;
+  --rl-petale: #FFB9AC;
+  --rl-sur-petale: #0C1726;
+  --rl-glace: #94D6F5;
+  --rl-panneau: #111E31;
+  --rl-champ: #0C1627;
+  --rl-filet: #C1D8FF26;
+  --rl-bord: #E2EDFF40;
+  --rl-voile: #C2D9FF0B;
+  --rl-survol: #C2D9FF19;
+  --rl-erreur: #FF99A8;
+  --rl-halo: #25446832;
+  --rl-banniere: #0C1625;
+  --rl-lumiere: #FFFFFF;
+  --rl-encre: #061325;
+  --rl-ombre: #040A16;
+  --rl-rayon: #84ABFF;
 }
 
 :root[data-theme="jour"] {
@@ -177,6 +197,26 @@
   --shadow-lift: 0 8px 24px rgba(0, 0, 0, 0.08);
   --shadow-selection: 0 0 0 2px var(--encre);
   --shadow-adhesif: 0 1px 2px rgba(0, 0, 0, 0.08), 0 8px 16px rgba(0, 0, 0, 0.1);
+  --rl-papier: #F5F6F8;
+  --rl-titre: #132236;
+  --rl-texte: #364961;
+  --rl-discret: #52647A;
+  --rl-petale: #9B433C;
+  --rl-sur-petale: #FFFFFF;
+  --rl-glace: #126582;
+  --rl-panneau: #FFFFFF;
+  --rl-champ: #F8F9FC;
+  --rl-filet: #182B431E;
+  --rl-bord: #13223644;
+  --rl-voile: #FFFFFF90;
+  --rl-survol: #1E385B0E;
+  --rl-erreur: #AB1648;
+  --rl-halo: #C7DAFA45;
+  --rl-banniere: #F3F5FB;
+  --rl-lumiere: #FFFFFF;
+  --rl-encre: #061325;
+  --rl-ombre: #040A16;
+  --rl-rayon: #194871;
 }
 
 :root {

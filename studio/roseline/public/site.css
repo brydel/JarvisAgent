@@ -127,6 +127,16 @@ svg { width: 1.2em; height: 1.2em; stroke: currentColor; stroke-width: 1.7; stro
 .btn { font-weight: 600; border-radius: 40px; padding: 0 25px; min-height: 52px; font-size: 16px; letter-spacing: -.015em; white-space: nowrap }
 .glass { background: var(--glass); border: 1px solid var(--edge); box-shadow: inset 0 1px 0 #ffffff0a }
 .nav-cta { min-height: 43px; font-size: 14px; padding: 0 19px }
+.nav-project { position: relative }
+.nav-project small {
+  position: absolute;
+  inset: calc(100% + 4px) 0 auto;
+  line-height: 1.1;
+  font-size: 12px;
+  text-align: center;
+  color: var(--copy);
+  white-space: nowrap;
+}
 .primary {
   background: linear-gradient(160deg, #ffffff29, transparent 64%), var(--cta);
   color: var(--cta-ink);
@@ -201,6 +211,7 @@ dialog[open] { animation: enter .22s ease-out }
   #menu { display: inline-flex }
   .icon { width: 36px; height: 36px }
   .nav-cta { padding: 0 13px; min-height: 37px; gap: 6px; font-size: 13px }
+  .nav-project small { font-size: 11px }
   .mast .brand img { width: clamp(100px, 28vw, 126px) }
   .utilities { gap: 4px }
   .hero { padding: 55px 14px 50px }
