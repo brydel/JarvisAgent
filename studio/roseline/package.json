@@ -4,7 +4,9 @@
   "type": "module",
   "scripts": {
     "dev": "python3 -m http.server 4174 --bind 127.0.0.1 --directory public",
-    "test": "playwright test"
+    "build": "node build.js",
+    "test": "playwright test",
+    "test:build": "npm run build && ROSELINE_BUILD=1 playwright test"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.11.1",
