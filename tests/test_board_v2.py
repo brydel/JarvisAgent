@@ -14,6 +14,7 @@ import tempfile
 import threading
 import unittest
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
@@ -757,6 +758,101 @@ class SynchroTest(Base):
 
 
 class ApiV2Test(test_studio.StudioTest):
+    def test_creation_espace_persiste_le_brief_sans_mission(self):
+        route = "/api/v2/espaces"
+        corps = {"nom": "  Cafe\u0301  ", "brief": "Décrire le produit.\nPréparer sa démo."}
+        self.assertEqual(self.req("POST", route, corps)[0], 401)
+        self.connecter()
+        self.assertEqual(self.req("POST", route, corps, ecriture=False)[0], 403)
+        code, reponse, _ = self.req("POST", route, corps)
+        self.assertEqual(code, 201, reponse)
+        self.assertEqual(reponse, {"espace": "Café", "objet_id": reponse["objet_id"]})
+        espaces = self.req("GET", route)[1]["espaces"]
+        self.assertEqual([e["objets"] for e in espaces if e["nom"] == "Café"], [1])
+        carte, = self.req("GET", "/api/v2/board?espace=Caf%C3%A9")[1]["objets"]
+        self.assertEqual((carte["id"], carte["type"], carte["meta"]["titre"], carte["contenu"]),
+                         (reponse["objet_id"], "note", "Brief du projet", corps["brief"]))
+        self.assertEqual((carte["x"], carte["y"], carte["largeur"], carte["hauteur"]), (180, 160, 420, 320))
+        self.assertIsNone(carte["mission_id"])
+        self.assertEqual(mi.missions(self.org), [])
+
+    def test_creation_espace_brief_modifie_attend_une_analyse_explicite(self):
+        self.connecter()
+        projet = self.req("POST", "/api/v2/espaces", {"nom": "Atelier", "brief": "Idée"})[1]
+        oid = projet["objet_id"]
+        route = "/api/v2/objets/" + oid
+        for champs in ({"contenu": "Révision"}, {"meta": {"titre": "Cadrage"}},
+                       {"meta": {"brief_initial": False}, "contenu": "Nouveau cadrage"}):
+            self.assertEqual(self.req("POST", route, {"champs": champs})[0], 200)
+        lot = [{"id": oid, "champs": {"meta": {}, "contenu": "Version finale"}}]
+        self.assertTrue(self.req("POST", "/api/v2/objets/lot", {"modifications": lot})[1]["resultats"][0]["ok"])
+        carte, = self.req("GET", "/api/v2/board?espace=Atelier")[1]["objets"]
+        self.assertEqual(carte["contenu"], "Version finale")
+        self.assertIsNone(carte["mission_id"])
+        self.assertEqual(mi.missions(self.org), [])
+        code, resultat, _ = self.req("POST", route + "/contextualiser", {})
+        self.assertEqual(code, 201)
+        self.assertTrue(resultat["mission_id"])
+        self.assertEqual(board.objets(self.org, "Atelier")["objets"][0]["mission_id"], resultat["mission_id"])
+
+    def test_creation_espace_copie_du_brief_reste_une_note_ordinaire(self):
+        self.connecter()
+        self.req("POST", "/api/v2/espaces", {"nom": "Atelier", "brief": "Idée"})
+        meta = board.objets(self.org, "Atelier")["objets"][0]["meta"]
+        copie = {"espace": "Atelier", "type": "note", "contenu": "Idée", "meta": meta, "analyser": False}
+        oid = self.req("POST", "/api/v2/objets", copie)[1]["objet_id"]
+        route = "/api/v2/objets/" + oid
+        self.assertEqual(self.req("POST", route, {"champs": {"meta": meta}})[0], 200)
+        self.assertEqual(self.req("POST", route, {"champs": {"contenu": "Autre idée"}})[0], 200)
+        note = board.lire(self.org, "Atelier", objets=[oid])["objets"][0]
+        self.assertTrue(note["mission_id"])
+
+    def test_creation_espace_valide_sans_tronquer(self):
+        self.connecter()
+        route = "/api/v2/espaces"
+        for champ, valeurs in (("nom", [1, None, " ", "AcCuEiL", "a" * 81, "\nalpha", "a\x00b"]),
+                               ("brief", [False, None, " ", "a" * 4001, "a\x00b"]), ("tenant_id", ["autre"])):
+            for valeur in valeurs:
+                with self.subTest(champ=champ, valeur=str(valeur)[:20]):
+                    corps = {"nom": "Valide", "brief": "Test", champ: valeur}
+                    self.assertEqual(self.req("POST", route, corps)[0], 400)
+        self.assertEqual(self.req("POST", route, {"nom": "x" * 80, "brief": "b" * 4000})[0], 201)
+
+    def test_creation_espace_respecte_les_projets_et_le_tenant(self):
+        self.connecter()
+        route = "/api/v2/espaces"
+        corps = {"nom": "marché", "brief": "Étude"}
+        with mock.patch.object(config, "projects", return_value={"MARCHE\u0301": {}}):
+            self.assertEqual(self.req("POST", route, corps)[0], 409)
+            autre = mi.creer_organisation("Autre")
+            board.creer_espace(autre, "marché", "Privé")
+        self.assertEqual(self.req("POST", route, corps)[0], 201)
+        code, refus, _ = self.req("POST", route, {"nom": " MARCHÉ ", "brief": "Copie"})
+        self.assertEqual(code, 409)
+        self.assertIn("déjà", refus["erreur"])
+        self.assertEqual([o["contenu"] for o in board.objets(self.org, "marché")["objets"]], ["Étude"])
+
+    def test_creation_espace_refuse_un_registre_illisible(self):
+        self.connecter()
+        for erreur in (OSError(), ValueError(), AttributeError()):
+            with self.subTest(erreur=erreur), mock.patch.object(config, "projects", side_effect=erreur):
+                code, refus, _ = self.req("POST", "/api/v2/espaces", {"nom": "Atelier", "brief": "Idée"})
+                self.assertEqual(code, 503)
+                self.assertIn("registre", refus["erreur"])
+        self.assertEqual(board.objets(self.org, "Atelier")["objets"], [])
+
+    def test_creation_espace_concurrente_ne_duplique_pas_le_brief(self):
+        self.connecter()
+        depart = threading.Barrier(2)
+
+        def creer(nom):
+            depart.wait(timeout=5)
+            return self.req("POST", "/api/v2/espaces", {"nom": nom, "brief": "Idée"})[0]
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(sorted(pool.map(creer, ("Atelier", "atelier"))), [201, 409])
+        self.assertEqual([e["objets"] for e in board.espaces(self.org) if e["nom"].casefold() == "atelier"], [1])
+
     def test_socle_os_exige_session_et_distingue_diagnostic_et_mandats(self):
         for route in ("schemas", "capacites", "mandats"):
             self.assertEqual(self.req("GET", "/api/v2/os/" + route)[0], 401)

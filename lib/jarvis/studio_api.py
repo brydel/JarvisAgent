@@ -578,6 +578,9 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             self._erreur(503, "État local indisponible ; aucune écriture externe confirmée.")
         except missions.MissionError as exc:
+            if exc.code == "registre":
+                self._erreur(503, str(exc))
+                return
             conflits = ("approbation", "transition", "conflit", "verrouille", "concurrence", "bloquee", "cycle")
             self._erreur(404 if exc.code == "inconnue" else 403 if exc.code == "interdit" else 409 if exc.code in conflits else 400, str(exc))
 
@@ -604,6 +607,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200 if m.group(2) == "verifier" else 201, action(org, m.group(1), corps))
         elif m := re.fullmatch(r"/api/v2/atelier/candidats/(RB-[0-9]{4,})/decider", route):
             self._json(200, studio_product.decider(org, m.group(1), corps))
+        elif route == "/api/v2/espaces":
+            if set(corps) - {"nom", "brief"}:
+                raise missions.MissionError("board", "Seuls le nom et le brief du projet sont attendus.")
+            self._json(201, board.creer_espace(org, corps.get("nom"), corps.get("brief")))
         elif route == "/api/v2/objets":
             type_ = str(corps.get("type") or "note")
             o = missions.board_ajouter(
