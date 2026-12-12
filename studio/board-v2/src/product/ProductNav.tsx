@@ -2,7 +2,7 @@ import { memo, useEffect, useRef } from "react";
 import { BarChart3, Bot, Library, Folder, Home, LayoutGrid, Moon, Search, Settings, Sun, Target } from "lucide-react";
 import { resoudreTheme, ui, useUi } from "../etat/ui";
 import { useStudioNavigation, type Vue } from "./routing";
-import { Marque } from "../components/Marque";
+import { Signature } from "./Signature";
 import "./navigation.css";
 
 const items = [
@@ -51,8 +51,8 @@ export const ProductNav = memo(function ProductNav({ recherche = "", setRecherch
 
   return (
     <header className="topbar product-nav">
-      <button className="marque product-brand" onClick={() => aller("accueil")} aria-label="Jarvis Studio, accueil">
-        <Marque />Jarvis<span>Studio</span>
+      <button className="marque product-brand" onClick={() => aller("projets")} aria-label="Roseline, mes projets" title="Mes projets">
+        <Signature />
       </button>
       <nav ref={nav} className="nav" aria-label="Sections">
         {items.map(([key, label, Icon]) => (

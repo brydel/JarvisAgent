@@ -10,8 +10,10 @@ import type { Source } from "./api";
 // Le graphe et les cartes ne sont chargés que lors de l'ouverture du Board.
 /** Board du projet demandé (?espace=…) ; même règle que le serveur : texte imprimable, 80 caractères, « accueil ». */
 function espaceDeLUrl(p: URLSearchParams): string {
-  return Array.from(p.get("espace") ?? "").filter((c) => c >= " " && c !== "\u007f").join("").trim().slice(0, 80) || "accueil";
+  const nom = (p.get("espace") ?? "").replace(/[^\p{L}\p{M}\p{N}\p{P}\p{S} ]/gu, "").trim();
+  return Array.from(nom).slice(0, 80).join("") || "accueil";
 }
+const Projets = lazy(() => import("./product/ProjetsAccueil"));
 const Workspace = lazy(() => import("./product/BoardWorkspace"));
 // Bibliothèque de références (remplace l'ancien écran « Connaissances », dont l'adresse ?vue=connaissances reste valide).
 const References = lazy(() => import("./references/References"));
@@ -26,6 +28,7 @@ function Pages({ source: origine, charge }: { source: Source; charge?: number })
   const espace = espaceDeLUrl(new URLSearchParams(location.search));
   const source = useMemo(() => origine.demo ? sourceProjetDemo(origine, espace)
     : espace === origine.espace ? origine : new SourceReelle(espace), [origine, espace]);
+  if (vue === "projets") return <Suspense fallback={<div className="p-loading" role="status">Ouverture des projets</div>}><Projets source={source}/></Suspense>;
   if (vue === "fichiers") return <Suspense fallback={<div className="p-loading" role="status">Ouverture du graphe de mémoire</div>}><Fichiers source={source}/></Suspense>;
   if (vue === "references" || vue === "connaissances") return <Suspense fallback={<div className="p-loading" role="status">Ouverture de la bibliothèque</div>}><References source={source}/></Suspense>;
   return vue === "board" ? <Suspense fallback={<div className="p-loading" role="status">Ouverture du Board</div>}><Workspace key={source.espace} source={source} charge={charge}/></Suspense> : <ProductStudio source={source}/>;
@@ -51,6 +54,6 @@ export function App() {
     return () => { active = false; };
   }, [demo]);
   if (session === "attente") return <div className="p-loading" role="status">Connexion</div>;
-  if (session === "refus") return <main className="porte-v2"><h1>Ouvre Jarvis Studio depuis ton terminal</h1><p>Le lien de session est fourni par <code>jarvis mission studio</code></p><a className="p-button p-primary" href="/v2/?demo=1&vue=accueil">Découvrir Jarvis sans connexion</a><p className="p-caption">Démonstration uniquement. Aucun agent réel n'est lancé.</p></main>;
+  if (session === "refus") return <main className="porte-v2"><h1>Ouvrez Roseline depuis votre terminal</h1><p>Le lien de session est fourni par <code>jarvis mission studio</code></p><a className="p-button p-primary" href="/v2/?demo=1&vue=projets">Découvrir Roseline sans connexion</a><p className="p-caption">Démonstration uniquement. Aucun agent réel n'est lancé.</p></main>;
   return <StudioBoundary><MotionConfig reducedMotion="user"><StudioNavigation><Pages source={source} charge={charge || undefined}/></StudioNavigation></MotionConfig></StudioBoundary>;
 }

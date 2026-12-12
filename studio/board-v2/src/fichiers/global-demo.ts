@@ -44,6 +44,11 @@ function sourcesDemo(source: Source) {
   return projets;
 }
 
+/** Un nom fourni par l’URL ne réserve pas un projet après rechargement de la démo. */
+export function listerSourcesDemo(source: Source): Source[] {
+  return [...sourcesDemo(source).values()].filter((s) => !(s instanceof SourceDemo && s.vierge));
+}
+
 export function sourceProjetDemo(source: Source, projet: string): Source {
   if (!source.demo) return source;
   const nom = projet === "accueil" ? PROJET_ACCUEIL : projet;
@@ -64,14 +69,11 @@ export function creerSourceDemo(espace = "accueil"): Source {
 }
 
 export async function grapheGlobalDemo(source: Source): Promise<PageGrapheGlobal> {
-  const courant = await source.charger();
-  const origine = source.espace;
-  const snapshots = await Promise.all([...sourcesDemo(source)].map(async ([nom, adaptateur]) => {
+  const autres = listerSourcesDemo(source).filter((s) => s !== source);
+  const boards = await Promise.all([source, ...autres].map(async (adaptateur) => {
     const b = await adaptateur.charger();
-    return { ...b, espace: nom };
+    return { ...b, espace: adaptateur.espace };
   }));
-  const principal = { ...courant, espace: origine };
-  const boards = [principal, ...snapshots.filter((b) => b.espace !== origine)];
   const objets = boards.flatMap((b) => b.objets.map((o) => ({
     ...o, espace: b.espace,
     meta: o.id === "BO-demo-note" ? { ...o.meta, reference_id: "RF-demo00000001" } : o.meta,

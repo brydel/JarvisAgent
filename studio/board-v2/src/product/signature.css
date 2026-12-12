@@ -1,0 +1,8 @@
+.roseline-signature { width: 136px; display: block; line-height: 0; }
+.roseline-signature > img, .product-brand .roseline-signature > img { width: 100%; height: auto; }
+.roseline-signature img:last-child, [data-theme="jour"] .roseline-signature img:first-child { display: none; }
+[data-theme="jour"] .roseline-signature img:last-child { display: block; }
+.product-nav .product-brand .roseline-signature { display: block; width: 112px; }
+@media (max-width: 760px) {
+  .product-nav .product-brand .roseline-signature { width: 96px; }
+}

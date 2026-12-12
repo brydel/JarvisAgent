@@ -19,6 +19,17 @@ npx playwright test runtime.spec.ts  # contrôleur outillé et interfaces de con
 node scripts/compare.mjs <capture.png> <dossier>   # comparaison avec la maquette de référence
 ```
 
+## Mes projets dans Roseline
+
+La commande `jarvis mission studio` ouvre l’accueil de Roseline dans la session locale. Le logo ramène à cette liste depuis le Board. Les liens directs vers une carte et l’ancien accueil (`?vue=accueil`) restent utilisables.
+
+- **Session locale** — `/v2/?vue=projets`. L’API authentifiée `POST /api/v2/espaces` reçoit uniquement `nom` et `brief`. Le serveur crée le Board et sa première note dans une transaction, ou renvoie 409 en cas de doublon. La création et l’édition de ce brief ne déclenchent aucune analyse. Le bouton d’analyse reste disponible sur la carte.
+- **Durée de vie** — Un espace créé ici existe dans la liste tant qu’il contient une carte visible. Les projets configurés localement restent accessibles même vides. Cette action ne crée ni dépôt, ni dossier, ni compte.
+- **Démo** — `/v2/?demo=1&vue=projets`. Les projets restent en mémoire pendant la navigation. Recharger la page efface les modifications. Le site statique combiné se construit dans [studio/roseline](../roseline/README.md).
+- **Vérification** — Après le build, `npx playwright test projets.spec.ts` exerce la démo, le guide, le cadrage mobile et la reprise après une erreur d’écriture dans une session de test isolée.
+
+## Autres vues
+
 - Ouvrir : `jarvis mission studio` (affiche le lien V2), ou `/v2/?demo=1` pour les données fictives signalées « DÉMO ».
 - `?demo=1&charge=250` : 250 cartes de charge (mesures de performance, démo seulement).
 - **Graphe de mémoire** (`?vue=fichiers`, `src/fichiers/`) : documents, notes, références RAG, observations
