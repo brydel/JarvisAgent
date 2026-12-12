@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#070e1b">
+  <meta name="description" content="Découvrez Roseline, un espace de travail visuel pour coordonner vos agents IA, comparer leurs propositions et décider en équipe. Démo interactive sans compte.">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta property="og:title" content="Roseline — Vos projets, en harmonie.">
+  <meta property="og:description" content="Confiez une mission à un agent IA et comparez ses propositions sur un Board partagé. Essayez la démo sans compte.">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="fr_CA">
+  <title>Roseline — L’espace de travail de votre équipe et de vos agents IA</title>
+  <link rel="icon" type="image/svg+xml" href="assets/Favicon.svg">
+  <link rel="preload" as="font" type="font/woff2" href="assets/newsreader-latin-wght-normal.woff2" crossorigin>
+  <link rel="preload" as="font" type="font/woff2" href="assets/newsreader-latin-wght-italic.woff2" crossorigin>
+  <link rel="preload" as="font" type="font/woff2" href="assets/instrument-sans-latin-wght-normal.woff2" crossorigin>
+  <link rel="stylesheet" href="site.css">
+  <link rel="stylesheet" href="board.css">
+  <script defer src="site.js"></script>
+</head>
+<body id="haut">
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <path id="arr" d="M4 12h16m-7-7 7 7-7 7"/>
+      <path id="out" d="M5 19 19 5M6 5h13v13"/>
+      <path id="down" d="m6 9 6 6 6-6"/>
+      <path id="cross" d="m5 5 14 14m0-14L5 19"/>
+      <path id="play" fill="currentColor" stroke-width="1.3" d="M6 4.7q0-2 1.8-1l12 7.3q1.6 1 0 2l-12 7.3q-1.8 1-1.8-1Z"/>
+      <path id="bars" d="M3 8h18M3 16h18"/>
+      <path id="moon" d="M20.8 13A9 9 0 0 1 11 3.2 9 9 0 1 0 20.8 13Z"/>
+      <g id="sun"><circle cx="12" cy="12" r="4.3"/><path d="M12 1v2.2M12 20.8V23M1 12h2.2m17.6 0H23M4.2 4.2l1.6 1.6m12.4 12.4 1.6 1.6m0-15.6-1.6 1.6M5.8 18.2l-1.6 1.6"/></g>
+      <g id="grid"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></g>
+      <path id="layers" d="m12 2 10 5-10 5L2 7Zm-10 10 10 5 10-5M2 17l10 5 10-5"/>
+      <path id="folder" d="M2 7V6q0-2 2-2h5l2.5 3H20q2 0 2 2v9q0 2-2 2H4q-2 0-2-2ZM2 10h20"/>
+      <path id="full" d="M3 9V4q0-1 1-1h5m6 0h5q1 0 1 1v5M3 15v5q0 1 1 1h5m6 0h5q1 0 1-1v-5"/>
+      <path id="shuffle" d="M3 6h2q3 0 5 4l4 6q1.5 2 4 2h3m-3-3 3 3-3 3M3 18h2q2 0 4-3m5-6q2-3 4-3h3m-3-3 3 3-3 3"/>
+      <path id="file" d="M5 4q0-2 2-2h7l5 5v13q0 2-2 2H7q-2 0-2-2Zm8-2v6h6m-11 4h7m-7 4h5"/>
+      <g id="photo"><rect x="2.5" y="3" width="19" height="18" rx="3"/><circle cx="9" cy="9" r="1.7"/><path d="m3 18 4-4 4 4 6-7 4.5 5"/></g>
+      <path id="check" d="m4 12 5 5L20 6"/>
+      <path id="back" d="M4 10h10a6 6 0 1 1 0 12h-3M4 10l6-6M4 10l6 6"/>
+      <path id="plus" d="M4 12h16M12 4v16"/>
+    </defs>
+  </svg>
+  <a href="#contenu" class="skip">Aller au contenu</a>
+  <div class="art" aria-hidden="true"></div>
+  <header class="mast wrap">
+    <a class="brand" href="#haut"><img src="assets/Roseline-nuit.svg" width="146" height="35" alt="Roseline"></a>
+    <nav id="navigation" aria-label="Navigation principale">
+      <div class="product">
+        <button id="product-toggle" aria-expanded="false" aria-controls="product-links">Produit <svg aria-hidden="true" viewBox="0 0 24 24"><use href="#down"/></svg></button>
+        <div id="product-links" hidden>
+          <a href="#demo" data-open="board"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#grid"/></svg>Board visuel</a>
+          <a href="#demo" data-open="missions"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#layers"/></svg>Missions des agents</a>
+          <a href="#demo" data-open="fichiers"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#folder"/></svg>Fichiers et versions</a>
+        </div>
+      </div>
+      <a href="#usages">Cas d’usage</a>
+      <a href="#questions">FAQ</a>
+    </nav>
+    <div class="utilities">
+      <button class="icon" id="theme" aria-label="Activer le thème clair" title="Activer le thème clair"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#sun"/></svg></button>
+      <button class="btn glass nav-cta" data-expand>Ouvrir la démo <svg aria-hidden="true" viewBox="0 0 24 24"><use href="#out"/></svg></button>
+      <button class="icon" id="menu" aria-label="Menu" aria-expanded="false" aria-controls="navigation"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#bars"/></svg></button>
+    </div>
+  </header>
+  <main id="contenu">
+    <section class="hero" aria-labelledby="titre">
+      <h1 id="titre">Vos projets, <em>en harmonie.</em></h1>
+      <p>Un espace visuel pour orchestrer vos agents&nbsp;IA,<br> suivre leurs missions et décider en équipe.</p>
+      <div class="actions">
+        <a class="btn primary" href="#demo" data-open="board">Explorer le Board <svg aria-hidden="true" viewBox="0 0 24 24"><use href="#arr"/></svg></a>
+        <a class="btn glass film-link" href="assets/roseline.mp4"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#play"/></svg>Voir le film</a>
+      </div>
+    </section>
+
+    <section id="demo" aria-label="Démonstration interactive de Roseline">
+      <noscript>Activez JavaScript pour essayer le Board interactif ou utilisez le lien « Voir le film ».</noscript>
+      <div id="embedded">
+        <div class="workspace" data-scene="hiver" tabindex="-1">
+          <div class="toolbar">
+            <div class="project">
+              <img src="assets/Roseline-nuit.svg" width="100" height="24" alt="Roseline">
+              <label class="project-picker">
+                <span data-text="studio">Atelier Lumière</span>
+                <svg aria-hidden="true" viewBox="0 0 24 24"><use href="#down"/></svg>
+                <select aria-label="Choisir un projet">
+                  <option value="hiver">Atelier Lumière</option>
+                  <option value="dune">Festival Dune</option>
+                  <option value="rivage">Studio Rivage</option>
+                </select>
+              </label>
+            </div>
+            <div class="tabs" role="group" aria-label="Vue du projet">
+              <button data-view="board" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#grid"/></svg>Board</button>
+              <button data-view="missions" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#layers"/></svg>Missions</button>
+              <button data-view="fichiers" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#folder"/></svg>Fichiers</button>
+            </div>
+            <div class="tools">
+              <button class="icon" id="random" aria-label="Autre projet au hasard" title="Autre projet au hasard"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#shuffle"/></svg></button>
+              <button class="icon" id="size" data-expand aria-label="Agrandir la démo" title="Agrandir la démo"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#full"/></svg></button>
+            </div>
+          </div>
+          <div class="surface">
+            <div class="canvas" data-panel="board">
+              <div class="source-column">
+                <button class="source note" data-open="fichiers">
+                  <span class="source-name"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#file"/></svg>Brief créatif</span>
+                  <span data-text="brief">Laisser le ciel libre pour le titre.</span>
+                </button>
+                <button class="source image" data-version="1">
+                  <span class="landscape" aria-hidden="true"></span>
+                  <span class="source-name"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#photo"/></svg><span data-text="photo">Lumière d’hiver</span></span>
+                </button>
+              </div>
+              <svg class="wires" aria-hidden="true" preserveAspectRatio="none" viewBox="0 0 100 100">
+                <path d="M0 24 C56 24 42 45 100 45 M0 73 C56 73 42 55 100 55"/>
+              </svg>
+              <div class="artwork">
+                <div class="poster" role="img" aria-label="Couverture Hiver, version 2">
+                  <div class="landscape"></div>
+                  <span data-text="title">Hiver</span>
+                  <i></i><i></i><i></i><i></i>
+                </div>
+                <div class="versions" role="group" aria-label="Comparer les versions">
+                  <button data-version="1" aria-pressed="false">Original</button>
+                  <button data-version="2" aria-pressed="true">Version 2</button>
+                </div>
+              </div>
+              <div class="decision">
+                <div class="status">À valider</div>
+                <h2 data-text="task">Choisir la couverture</h2>
+                <div class="agent"><span class="orb"></span>Alma <span>Agent IA</span></div>
+                <p class="response">J’ai dégagé le ciel pour que le titre reste lisible.</p>
+                <button class="session" data-open="fichiers"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#folder"/></svg>Direction artistique<svg aria-hidden="true" viewBox="0 0 24 24"><use href="#down"/></svg></button>
+                <button class="approve"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#check"/></svg><span>Valider la version 2</span></button>
+                <small>L’original est conservé. Rien ne sera publié.</small>
+              </div>
+            </div>
+            <div class="panel" data-panel="missions" hidden>
+              <div class="sheet">
+                <span class="eyebrow">Missions</span>
+                <h2 data-text="task">Choisir la couverture</h2>
+                <div class="agent"><span class="orb"></span>Alma <span>Agent IA</span></div>
+                <ol class="timeline">
+                  <li><strong>Brief reçu</strong><span data-text="brief"></span></li>
+                  <li><strong>Version 2 proposée</strong><span data-text="answer"></span></li>
+                  <li><strong class="mission-state"></strong><span class="mission-detail"></span></li>
+                </ol>
+                <button class="approve" data-open="board">Revoir sur le Board <svg aria-hidden="true" viewBox="0 0 24 24"><use href="#arr"/></svg></button>
+              </div>
+            </div>
+            <div class="panel" data-panel="fichiers" hidden>
+              <div class="sheet">
+                <span class="eyebrow">Fichiers de la session</span>
+                <h2>Direction artistique</h2>
+                <div class="file-row"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#file"/></svg><div><strong>Brief créatif</strong><span data-text="brief"></span></div></div>
+                <button class="file-row" data-version="1"><span class="landscape" aria-hidden="true"></span><span><strong data-text="photo"></strong><span>Image originale</span></span><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#arr"/></svg></button>
+                <button class="file-row" data-version="2"><span class="landscape" aria-hidden="true"></span><span><strong data-text="title"></strong><span>Version 2 · Alma</span></span><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#arr"/></svg></button>
+                <button class="approve" data-open="board">Comparer sur le Board <svg aria-hidden="true" viewBox="0 0 24 24"><use href="#arr"/></svg></button>
+              </div>
+            </div>
+          </div>
+          <span class="sr" role="status"></span>
+        </div>
+      </div>
+      <p class="demo-note">Démo interactive <span>·</span> Données fictives <span>·</span> Aucun compte requis</p>
+    </section>
+
+    <section class="cases wrap" id="usages" aria-labelledby="usages-title">
+      <p class="eyebrow">Cas d’usage</p>
+      <h2 id="usages-title">À chaque projet, <em>son rythme.</em></h2>
+      <div class="collection">
+        <a href="#demo" data-scene="hiver">
+          <div class="landscape" aria-hidden="true"><i>Hiver</i></div>
+          <h3>Édition <svg aria-hidden="true" viewBox="0 0 24 24"><use href="#out"/></svg></h3>
+          <p>Comparez deux cadrages en gardant le brief de la revue sous les yeux.</p>
+        </a>
+        <a href="#demo" data-scene="dune">
+          <div class="landscape" aria-hidden="true"><i>Dune</i></div>
+          <h3>Événementiel <svg aria-hidden="true" viewBox="0 0 24 24"><use href="#out"/></svg></h3>
+          <p>Suivez la mission d’Alma, du choix du visuel à la validation de l’affiche.</p>
+        </a>
+        <a href="#demo" data-scene="rivage">
+          <div class="landscape" aria-hidden="true"><i>Rivage</i></div>
+          <h3>Podcast <svg aria-hidden="true" viewBox="0 0 24 24"><use href="#out"/></svg></h3>
+          <p>Retrouvez la photo de départ et la pochette proposée pour le premier épisode.</p>
+        </a>
+      </div>
+    </section>
+
+    <section id="questions" class="questions wrap" aria-labelledby="faq-title">
+      <h2 id="faq-title">Questions<br> <em>fréquentes.</em></h2>
+      <div>
+        <details>
+          <summary>À quoi sert Roseline ?<svg aria-hidden="true" viewBox="0 0 24 24"><use href="#plus"/></svg></summary>
+          <p>Roseline réunit les consignes, les fichiers et les propositions des agents IA sur un tableau visuel appelé Board. Chaque membre de l’équipe peut ainsi comprendre ce qui a changé avant de prendre une décision.</p>
+        </details>
+        <details>
+          <summary>Comment essayer le Board ?<svg aria-hidden="true" viewBox="0 0 24 24"><use href="#plus"/></svg></summary>
+          <p>Ouvrez la démo, choisissez un projet dans le menu du Board et alternez entre « Original » et « Version 2 ». Les vues Missions et Fichiers montrent le travail d’Alma et les documents utilisés.</p>
+        </details>
+        <details>
+          <summary>Qui a le dernier mot ?<svg aria-hidden="true" viewBox="0 0 24 24"><use href="#plus"/></svg></summary>
+          <p>Vous. Dans cet exemple, Alma propose une version. Vous pouvez la valider ou garder l’original, puis revenir sur votre choix. La validation ne publie rien.</p>
+        </details>
+        <details>
+          <summary>Que deviennent mes données dans la démo ?<svg aria-hidden="true" viewBox="0 0 24 24"><use href="#plus"/></svg></summary>
+          <p>Les projets sont fictifs et les réponses de l’agent sont préparées à l’avance. Aucun fichier personnel n’est demandé. Vos choix restent en mémoire dans cet onglet et disparaissent au rechargement.</p>
+        </details>
+        <details>
+          <summary>Roseline est-elle déjà disponible ?<svg aria-hidden="true" viewBox="0 0 24 24"><use href="#plus"/></svg></summary>
+          <p>Roseline est en développement. Cette démo est accessible sans inscription et sans frais. L’ouverture des espaces de travail personnels et les tarifs seront annoncés ultérieurement.</p>
+        </details>
+      </div>
+    </section>
+    <section class="end" aria-label="Essayer Roseline">
+      <h2>À vous de <em>jouer.</em></h2>
+      <button class="btn primary" data-expand>Ouvrir la démo <svg aria-hidden="true" viewBox="0 0 24 24"><use href="#out"/></svg></button>
+    </section>
+  </main>
+  <footer class="wrap">
+    <a href="#haut" class="brand"><img src="assets/Roseline-nuit.svg" width="125" height="30" alt="Roseline"></a>
+    <span>© 2026 Roseline</span>
+    <a href="#haut">Haut de page <svg aria-hidden="true" viewBox="0 0 24 24"><use href="#arr"/></svg></a>
+  </footer>
+  <dialog id="expanded" aria-label="Démo interactive avec des données fictives"></dialog>
+  <dialog id="film" aria-label="Film de présentation de Roseline">
+    <button class="icon" aria-label="Fermer le film"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#cross"/></svg></button>
+    <video controls playsinline preload="none" aria-label="Présentation sans son de Roseline" aria-describedby="transcript"></video>
+    <details>
+      <summary>Lire la description du film <svg aria-hidden="true" viewBox="0 0 24 24"><use href="#plus"/></svg></summary>
+      <p id="transcript">Sur le Board de Roseline, un brief demande de laisser le ciel libre pour le titre de la revue Hiver. L’agent Alma propose un cadrage. La session Direction artistique réunit les fichiers sources et les versions. L’équipe valide la couverture et garde l’original. Un pétale lumineux se pose dans le R de Roseline.</p>
+    </details>
+  </dialog>
+</body>
+</html>
