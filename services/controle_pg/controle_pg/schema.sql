@@ -163,6 +163,12 @@ CREATE TABLE IF NOT EXISTS board_relectures (
 CREATE INDEX IF NOT EXISTS board_relectures_objet ON board_relectures (tenant_id, objet_id, cree);
 CREATE INDEX IF NOT EXISTS board_relectures_file ON board_relectures (tenant_id, statut, cree);
 
+-- Les anciens textes ne sont lus que dans la fiche d'une carte.
+CREATE TABLE IF NOT EXISTS board_versions_texte (
+    tenant_id TEXT NOT NULL, objet_id TEXT NOT NULL REFERENCES board_objets(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL, cree DOUBLE PRECISION NOT NULL, contenu TEXT NOT NULL,
+    PRIMARY KEY (tenant_id, objet_id, version));
+
 INSERT INTO meta VALUES ('schema_version', '4') ON CONFLICT (cle) DO UPDATE SET valeur = excluded.valeur;
 
 -- --- RLS : une politique par table, sur le tenant du contexte ---------------------------------------------------
@@ -173,7 +179,7 @@ BEGIN
                            'approbations', 'artefacts', 'board_objets', 'evenements', 'adhesions',
                            'board_liens', 'board_assets', 'board_commentaires', 'effets_outbox', 'effets_inbox',
                            'board_references', 'board_reference_fragments', 'board_reference_fichiers',
-                           'board_relectures'] LOOP
+                           'board_relectures', 'board_versions_texte'] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('DROP POLICY IF EXISTS par_tenant ON %I', t);
     EXECUTE format('CREATE POLICY par_tenant ON %I USING (tenant_id = current_setting(''jarvis.tenant_id'', true)) '

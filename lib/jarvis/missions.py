@@ -165,6 +165,10 @@ CREATE TABLE IF NOT EXISTS board_objets (
     id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, espace TEXT NOT NULL, type TEXT NOT NULL,
     contenu TEXT NOT NULL, x REAL NOT NULL DEFAULT 0, y REAL NOT NULL DEFAULT 0,
     mission_id TEXT, auteur TEXT NOT NULL, cree REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS board_versions_texte (
+    tenant_id TEXT NOT NULL, objet_id TEXT NOT NULL REFERENCES board_objets(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL, cree REAL NOT NULL, contenu TEXT NOT NULL,
+    PRIMARY KEY (tenant_id, objet_id, version));
 CREATE TABLE IF NOT EXISTS evenements (
     seq INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL, mission_id TEXT, tache_id TEXT,
     type TEXT NOT NULL, donnees TEXT NOT NULL, ts REAL NOT NULL);

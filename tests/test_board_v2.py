@@ -137,6 +137,57 @@ class SchemaTest(Base):
 
 
 class ObjetsTest(Base):
+    def test_versions_texte_rotation_et_annulation_en_cas_de_panne(self):
+        oid = self.objet("texte_libre", "Initial", now=100)
+
+        def lire():
+            return board.versions_texte(self.org, "accueil", oid)
+
+        board.mettre_a_jour(self.org, oid, {"contenu": "Initial", "x": 7}, par="studio", now=101)
+        board.mettre_a_jour(self.org, oid, {"meta": {"titre": "Exemple"}}, par="studio", now=102)
+        self.assertEqual(lire(), [])
+        board.mettre_a_jour(self.org, oid, {"contenu": "r4"}, par="studio", now=103)
+        self.assertEqual(lire(), [{"version": 3, "cree": 102, "contenu": "Initial"}])
+        for v in range(4, 16):
+            resultat, = board.mettre_a_jour_lot(self.org, [
+                {"id": oid, "champs": {"contenu": f"r{v+1}"}, "version": v}], par="studio")
+            self.assertTrue(resultat["ok"])
+        avant = lire()
+        self.assertEqual([v["version"] for v in avant], list(range(15, 5, -1)))
+        lignes = test_missions._sql(self.org, "SELECT version FROM board_versions_texte WHERE tenant_id=? AND objet_id=?",
+                                    (self.org, oid))
+        self.assertEqual(len(lignes), 10)
+        courant = board.objets(self.org, "accueil")
+        self.assertNotIn("r15", json.dumps(courant))
+        self.assertNotIn("r15", json.dumps(board.lire(self.org, "accueil", objets=[oid])))
+        self.assertNotIn("r15", json.dumps(mi.evenements(self.org)))
+        # Panne après la rotation ET le remplacement du texte : même le plus ancien texte doit rester lisible.
+        with mock.patch.object(board, "_evenement", side_effect=OSError("panne simulée")), self.assertRaises(OSError):
+            board.ecrire_texte(self.org, "accueil", oid, version=16, cible=6, par="studio")
+        self.assertEqual(lire(), avant)
+        self.assertEqual(board.objets(self.org, "accueil"), courant)
+        self.assertEqual(board.ecrire_texte(self.org, "accueil", oid, version=16, cible=6, par="studio"), {"version": 17})
+        self.assertEqual([v["contenu"] for v in lire()], [f"r{i}" for i in range(16, 6, -1)])
+        self.assertEqual(board.objets(self.org, "accueil")["objets"][0]["contenu"], "r6")
+
+    def test_versions_texte_concurrence_edition_et_restauration(self):
+        oid = self.objet("adhesif", "Initial")
+        board.mettre_a_jour(self.org, oid, {"contenu": "Courant"}, version=1, par="studio")
+        depart = threading.Barrier(2)
+
+        def modifier(restaurer):
+            depart.wait(timeout=5)
+            try:
+                if restaurer:
+                    return board.ecrire_texte(self.org, "accueil", oid, version=2, cible=1, par="studio")
+                return board.mettre_a_jour(self.org, oid, {"contenu": "Autre"}, version=2, par="studio")
+            except mi.MissionError as exc:
+                return exc.code
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertCountEqual(pool.map(modifier, [False, True]), [{"version": 3}, "conflit"])
+        self.assertEqual([v["contenu"] for v in board.versions_texte(self.org, "accueil", oid)], ["Courant", "Initial"])
+
     def test_creation_geometrie_priorite_et_validation(self):
         oid = self.objet("image", "", largeur=491, hauteur=309, priorite="P2", meta={"titre": "Inspiration"})
         o = board.objets(self.org, "accueil")["objets"][0]
@@ -758,6 +809,88 @@ class SynchroTest(Base):
 
 
 class ApiV2Test(test_studio.StudioTest):
+    def test_versions_texte_fiche_sans_ia_ni_modification_des_metadonnees(self):
+        self.connecter()
+        meta = {"titre": "À relire", "couleur": "rose", "tags": ["privé"]}
+        with mock.patch.object(mi, "lancer_contextualisation") as lancer:
+            for type_ in ("note", "texte", "adhesif", "texte_libre"):
+                with self.subTest(type_=type_):
+                    oid = mi.board_ajouter(self.org, "Été", type_, "Avant", auteur="test", analyser=False,
+                                           meta=meta, x=4, priorite="P2", now=50)["objet_id"]
+                    route = "/api/v2/objets/" + oid
+                    historique = route + "/versions?espace=%C3%89t%C3%A9"
+                    self.assertEqual(self.req("GET", historique)[:2], (200, {"versions": []}))
+                    texte = {"espace": "Été", "version": 1, "contenu": "  Après.\n"}
+                    self.assertEqual(self.req("POST", route + "/texte", texte)[:2], (200, {"version": 2}))
+                    self.assertEqual(self.req("POST", route + "/texte", texte)[0], 409)
+                    self.assertEqual(self.req("GET", historique)[1]["versions"],
+                                     [{"version": 1, "cree": 50, "contenu": "Avant"}])
+                    retour = {"espace": "Été", "version": 2, "cible": 1}
+                    self.assertEqual(self.req("POST", route + "/restaurer-version", retour)[:2], (200, {"version": 3}))
+                    self.assertEqual(self.req("POST", route + "/restaurer-version", retour)[0], 409)
+                    self.assertEqual(self.req("POST", route + "/restaurer-version", dict(retour, version=3))[:2],
+                                     (200, {"version": 3}))
+                    ancien = self.req("GET", historique)[1]["versions"]
+                    self.assertEqual([v["contenu"] for v in ancien], ["  Après.\n", "Avant"])
+                    carte, = board.lire(self.org, "Été", objets=[oid])["objets"]
+                    self.assertEqual((carte["contenu"], carte["meta"], carte["x"], carte["priorite"]),
+                                     ("Avant", meta, 4, "P2"))
+            lancer.assert_not_called()
+        self.assertEqual(mi.missions(self.org), [])
+
+    def test_versions_texte_acces_projet_type_verrou_et_suppression(self):
+        def carte(org, type_="note"):
+            oid = mi.board_ajouter(org, "Atelier", type_, "Initial", auteur="test", analyser=False)["objet_id"]
+            return oid, "/api/v2/objets/" + oid
+
+        oid, route = carte(self.org)
+        lecture = route + "/versions?espace=Atelier"
+        texte = {"espace": "Atelier", "version": 1, "contenu": "Suite"}
+        self.assertEqual(self.req("GET", lecture)[0], 401)
+        self.assertEqual(self.req("POST", route + "/texte", texte)[0], 401)
+        self.connecter()
+        self.assertEqual(self.req("POST", route + "/texte", texte, ecriture=False)[0], 403)
+        self.assertEqual(self.req("POST", route + "/texte", texte)[0], 200)
+
+        def verifier(route, espace, code, version=2):
+            self.assertEqual(self.req("GET", route + "/versions?espace=" + espace)[0], 200 if code == 409 else code)
+            for action, champs in (("texte", {"contenu": "Interdit"}), ("restaurer-version", {"cible": 1})):
+                donnees = {"espace": espace, "version": version, **champs}
+                self.assertEqual(self.req("POST", route + "/" + action, donnees)[0], code)
+
+        autre = mi.creer_organisation("Autre")
+        prive, route_privee = carte(autre)
+        board.ecrire_texte(autre, "Atelier", prive, version=1, contenu="Privé", par="test")
+        verifier(route_privee, "Atelier", 404)
+        verifier(route, "atelier", 404)
+        verifier(carte(self.org, "dossier")[1], "Atelier", 400, version=1)
+        board.mettre_a_jour(self.org, oid, {"verrouille": True}, par="studio")
+        verifier(route, "Atelier", 409, version=3)
+        board.supprimer(self.org, [oid], par="studio")
+        verifier(route, "Atelier", 404, version=4)
+
+    def test_versions_texte_parametres_stricts_et_limite_json_propre_a_la_fiche(self):
+        self.connecter()
+        oid = mi.board_ajouter(self.org, "accueil", "texte", "x", auteur="test", analyser=False)["objet_id"]
+        route = "/api/v2/objets/" + oid
+        for suffixe in ("", "?espace=", "?espace=accueil&espace="):
+            self.assertEqual(self.req("GET", route + "/versions" + suffixe)[0], 400)
+        base = {"espace": "accueil", "version": 1}
+        for champ, valeurs in (("version", [None, False, 1.5, "1", 0]), ("contenu", [None, 0, "a\x00b", "a"*50_001]),
+                               ("espace", [None, "", "a"*81]), ("meta", [{}])):
+            for valeur in valeurs:
+                corps = {**base, "contenu": "Autre", champ: valeur}
+                self.assertEqual(self.req("POST", route + "/texte", corps)[0], 400)
+        restaurer = route + "/restaurer-version"
+        for invalide in (None, False, 1.5, "1", 0, 2**64):
+            self.assertEqual(self.req("POST", restaurer, {**base, "cible": invalide})[0], 400)
+        self.assertEqual(self.req("POST", restaurer, {**base, "cible": 1})[0], 404)
+        # La sérialisation ASCII du client d'essai encode un accent sur six octets et un emoji sur douze.
+        long = "é"*49_999 + "🙂"
+        self.assertEqual(self.req("POST", route, {"champs": {"contenu": long}})[0], 400)
+        self.assertEqual(self.req("POST", route + "/texte", {**base, "contenu": long})[:2], (200, {"version": 2}))
+        self.assertEqual(board.objets(self.org, "accueil")["objets"][0]["contenu"], long)
+
     def test_creation_espace_persiste_le_brief_sans_mission(self):
         route = "/api/v2/espaces"
         corps = {"nom": "  Cafe\u0301  ", "brief": "Décrire le produit.\nPréparer sa démo."}
