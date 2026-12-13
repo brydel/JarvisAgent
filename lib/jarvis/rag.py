@@ -21,6 +21,8 @@ import re
 import unicodedata
 import urllib.error
 import urllib.request
+from bisect import bisect_left
+from functools import lru_cache
 from typing import Protocol
 
 FRAGMENT_MAX = 900       # caractères par fragment
@@ -37,6 +39,7 @@ with that this are what which how""".split())
 _LIGATURES = {"œ": "oe", "æ": "ae", "ß": "ss", "Œ": "oe", "Æ": "ae"}
 
 
+@lru_cache(maxsize=1024)  # Seulement des caractères isolés, jamais les questions ou les documents.
 def _norm_car(ch: str) -> str:
     if ch in _LIGATURES:
         return _LIGATURES[ch]
@@ -155,19 +158,23 @@ def sections_de_texte(texte: str) -> list[dict]:
 
 # --- BM25 de repli (sans FTS5) --------------------------------------------------------------------------
 
-def bm25_python(documents: list[tuple[str, str]], question: str, *, limite: int = 50,
-                k1: float = 1.2, b: float = 0.75) -> list[tuple[str, float]]:
-    """`documents` : (identifiant, texte déjà normalisé). Renvoie (identifiant, score) du meilleur au moins bon.
-    Même règle que l'index FTS5 : un mot du document correspond s'il commence par la racine demandée."""
+def preparer_bm25(documents: list[tuple[str, str]]) -> list[tuple[str, list[str]]]:
+    """Découper et trier une fois pour plusieurs questions portant sur les mêmes textes normalisés."""
+    return [(i, sorted(re.findall(r"[0-9a-z]+", t))) for i, t in documents]
+
+
+def classer_bm25(jetons: list[tuple[str, list[str]]], question: str, *, limite: int = 50,
+                 k1: float = 1.2, b: float = 0.75) -> list[tuple[str, float]]:
+    """Même règle que l'index FTS5. Chaque mot commençant par la racine demandée compte une fois."""
     racines = termes(question)
-    if not racines or not documents:
+    if not racines or not jetons:
         return []
-    jetons = [(i, re.findall(r"[0-9a-z]+", t)) for i, t in documents]
     moyenne = sum(len(j) for _, j in jetons) / len(jetons) or 1.0
     frequences = []
     presence = dict.fromkeys(racines, 0)
     for _, mots in jetons:
-        f = {r: sum(1 for m in mots if m.startswith(r)) for r in racines}
+        # Sur l'alphabet ASCII 0-9a-z, « { » suit immédiatement « z ». La plage inclut la racine seule.
+        f = {r: bisect_left(mots, r + "{") - bisect_left(mots, r) for r in racines}
         frequences.append(f)
         for r, n in f.items():
             if n:
@@ -184,6 +191,12 @@ def bm25_python(documents: list[tuple[str, str]], question: str, *, limite: int 
             scores.append((ident, score))
     scores.sort(key=lambda s: (-s[1], s[0]))
     return scores[:limite]
+
+
+def bm25_python(documents: list[tuple[str, str]], question: str, *, limite: int = 50,
+                k1: float = 1.2, b: float = 0.75) -> list[tuple[str, float]]:
+    """Classe des couples (identifiant, texte normalisé) et renvoie les scores du meilleur au moins bon."""
+    return classer_bm25(preparer_bm25(documents), question, limite=limite, k1=k1, b=b)
 
 
 # --- Vecteurs -------------------------------------------------------------------------------------------
