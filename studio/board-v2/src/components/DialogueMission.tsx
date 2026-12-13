@@ -20,6 +20,7 @@ export interface DemandeMission {
 interface Props {
   ouvert: boolean;
   initialObjectif?: string;
+  contexteInitial?: string;
   selection?: SourceBrief[];
   objets?: ObjetBoard[];
   demo: boolean;
@@ -63,7 +64,7 @@ function Extrait({ source, modifier, retirer }: {
 }
 
 /** La sélection est figée à l'ouverture. Aucune modification du brief ne réécrit les cartes sources. */
-export function DialogueMission({ ouvert, initialObjectif, selection, objets = [], demo, fermer, lancer }: Props) {
+export function DialogueMission({ ouvert, initialObjectif, contexteInitial, selection, objets = [], demo, fermer, lancer }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const champ = useRef<HTMLTextAreaElement>(null);
   const resume = useRef<HTMLPreElement>(null);
@@ -86,7 +87,7 @@ export function DialogueMission({ ouvert, initialObjectif, selection, objets = [
       return;
     }
     setObjectif(initialObjectif?.slice(0, 500) ?? "");
-    setContexte("");
+    setContexte(contexteInitial ?? "");
     setPriorite("P1");
     setFournisseur("auto");
     modifier(selection ?? []);
@@ -96,7 +97,7 @@ export function DialogueMission({ ouvert, initialObjectif, selection, objets = [
     d.showModal();
     champ.current?.focus({ preventScroll: true });
     return () => d.close();
-  }, [ouvert, initialObjectif, selection]);
+  }, [ouvert, initialObjectif, contexteInitial, selection]);
 
   useLayoutEffect(() => {
     if (apercu) resume.current?.scrollIntoView({ block: "nearest" });

@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import { type ReactNode, memo, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Check, CircleDashed, Copy, FileText, Folder, Image as IconeImage, Link2, Loader, Music, Play, Plus, ShieldCheck, Target, Users, Video, X } from "lucide-react";
 import type { Approbation, Evenement, LienBoard, ObjetBoard, Priorite, ReglagesBoard } from "../types";
@@ -77,6 +77,7 @@ interface Props {
   evenements: Evenement[];
   approbations: Approbation[];
   tick: number;
+  discussion: ReactNode;
   priorite: (id: string, p: Priorite) => void;
   modifierMeta: (o: ObjetBoard, meta: ObjetBoard["meta"]) => void;
   decider: (id: string, accord: boolean) => Promise<void>;
@@ -86,11 +87,9 @@ interface Props {
   regler: (v: Partial<ReglagesBoard>) => Promise<void>;
 }
 
-export const Panneau = memo(function Panneau({ source, objet, objets, liens, inspecterCarte, evenements, approbations, tick, priorite, modifierMeta, decider, contextualiser, deciderProposition, reglages, regler }: Props) {
+export const Panneau = memo(function Panneau({ discussion, source, objet, objets, liens, inspecterCarte, evenements, approbations, tick, priorite, modifierMeta, decider, contextualiser, deciderProposition, reglages, regler }: Props) {
   const [onglet, setOnglet] = useState<Onglet>("details");
   const [insp, setInsp] = useState<Inspection | null>(null);
-  const [comms, setComms] = useState<{ id: string; auteur: string; texte: string; cree: number }[]>([]);
-  const [brouillon, setBrouillon] = useState("");
   const missionId = objet?.mission_id ?? null;
   const sources = useMemo(() => {
     if (!objet || !liens) return [];
@@ -110,18 +109,6 @@ export const Panneau = memo(function Panneau({ source, objet, objets, liens, ins
       annule = true;
     };
   }, [source, missionId, tick]);
-  useEffect(() => {
-    let annule = false;
-    if (!objet) {
-      setComms([]);
-      return;
-    }
-    source.commentaires(objet.id).then((c) => !annule && setComms(c)).catch(() => undefined);
-    return () => {
-      annule = true;
-    };
-  }, [source, objet?.id, tick]); // eslint-disable-line react-hooks/exhaustive-deps
-
   const activite: { cle: string; texte: string; ts: number; agent?: string }[] = insp
     ? [...insp.chronologie].sort((a, b) => b.ts - a.ts).map((e) => ({ cle: `${e.seq}`, texte: decrireEvenement(e), ts: e.ts, agent: (e.donnees.agent as string) || undefined }))
     : evenements.filter((e) => !objet || e.donnees.objet_id === objet.id || (objet.mission_id && e.mission_id === objet.mission_id))
@@ -132,10 +119,12 @@ export const Panneau = memo(function Panneau({ source, objet, objets, liens, ins
       <div className="onglets" role="tablist">
         {([["details", "Détails"], ["activite", "Activité"], ["commentaires", "Commentaires"]] as [Onglet, string][]).map(([k, nom]) => (
           <button key={k} role="tab" aria-selected={onglet === k} onClick={() => setOnglet(k)}>{nom}
-            {k === "commentaires" && comms.length > 0 && <span className="compte">{comms.length}</span>}</button>
+            {k === "commentaires" && !!objet?.commentaires && <span className="compte">{objet.commentaires}</span>}</button>
         ))}
       </div>
-      <div className="panneau-corps">
+      {onglet === "commentaires" && objet
+        ? <div className="panneau-fil">{discussion}</div>
+        : <div className="panneau-corps">
         <AnimatePresence mode="wait" initial={false}>
           <motion.div key={`${onglet}-${objet?.id ?? "aucun"}`} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }} transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}>
@@ -157,30 +146,10 @@ export const Panneau = memo(function Panneau({ source, objet, objets, liens, ins
                 {activite.length ? <ListeActivite activite={activite} /> : <p className="vide">Aucune activité enregistrée pour l'instant</p>}
               </div>
             )}
-            {onglet === "commentaires" && (
-              <div className="section fil-commentaires">
-                {!objet && <p className="vide">Sélectionne une carte pour lire ou écrire ses commentaires</p>}
-                {comms.map((c) => <div key={c.id} className="commentaire"><div className="qui">{c.auteur} · {ilya(c.cree)}</div>{c.texte}</div>)}
-                {objet && (
-                  <form onSubmit={async (e) => {
-                    e.preventDefault();
-                    if (!brouillon.trim()) return;
-                    await source.commenter(objet.id, brouillon.trim());
-                    setBrouillon("");
-                    setComms(await source.commentaires(objet.id));
-                  }}>
-                    <textarea className="champ zone-commentaire" placeholder="Commentaire" value={brouillon}
-                      onChange={(e) => setBrouillon(e.target.value)} maxLength={4000} aria-label="Nouveau commentaire" />
-                    <div className="ligne-actions">
-                      <button className="bouton primaire" disabled={!brouillon.trim()}>Commenter</button>
-                    </div>
-                  </form>
-                )}
-              </div>
-            )}
+            {onglet === "commentaires" && <p className="vide section">Sélectionne une carte pour lire ou écrire ses commentaires</p>}
           </motion.div>
         </AnimatePresence>
-      </div>
+      </div>}
     </aside>
   );
 });

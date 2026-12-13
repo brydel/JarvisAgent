@@ -452,10 +452,7 @@ p.meta-carte { margin: 0; }
 .sans-agent { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--border-card); color: var(--text-muted); display: grid; place-items: center; }
 .lien-texte { border: 0; padding: 0; background: none; color: var(--text-secondary); cursor: pointer; font-size: 13px; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; transition: color var(--dur-hover) var(--ease-standard); }
 .lien-texte:hover { color: var(--text-primary); }
-.fil-commentaires { display: grid; gap: 12px; }
-.commentaire { padding: 12px; border-radius: var(--radius-sm); background: var(--surface-inset); border: 1px solid var(--border-subtle); font-size: 13px; line-height: 20px; }
-.commentaire .qui { font: 400 12px/16px var(--font-mono); color: var(--text-muted); margin-bottom: 4px; }
-.champ.zone-commentaire { height: 80px; padding: 8px 12px; line-height: 20px; resize: vertical; }
+.panneau-fil { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 12px 16px; }
 .ligne-actions { display: flex; justify-content: flex-end; margin-top: 8px; }
 /* utilisés aussi hors du panneau */
 .profil-avatar { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-weight: 500; font-size: 14px; background: var(--surface-more); color: var(--text-primary); position: relative; }
@@ -636,6 +633,7 @@ p.meta-carte { margin: 0; }
   /* le canevas prend toute la hauteur ; le panneau n'apparaît qu'avec une sélection, en tiroir bas (60 % au plus) */
   .travail { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); position: relative; }
   .panneau { display: none; }
+  .app.a-selection .panneau:has(.panneau-fil) { height: 60%; }
   .app.a-selection .panneau { display: flex; position: absolute; left: 0; right: 0; bottom: 0; z-index: 45; max-height: 60%; border-left: 0;
     border-top: 1px solid var(--border-strong); border-radius: var(--radius-panel) var(--radius-panel) 0 0; box-shadow: var(--shadow-lift); }
   /* une seule barre contextuelle à la fois : pendant une sélection, la barre flottante remplace les outils et la barre d'ajout */

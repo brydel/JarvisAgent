@@ -44,6 +44,11 @@ export interface Modification {
   };
   version?: number;
 }
+export interface VersionCarte {
+  version: number;
+  cree: number;
+  contenu: string;
+}
 export interface Apercu {
   url: string;
   hote: string;
@@ -69,6 +74,10 @@ export interface Source {
   creer(o: NouvelObjet): Promise<string>;
   /** Chaque modification porte la version connue ; `code: "conflit"` si elle est périmée. */
   modifier(mods: Modification[]): Promise<{ id: string; ok: boolean; erreur?: string; code?: string; version?: number }[]>;
+  /** Contenus précédents uniquement, du plus récent au plus ancien. */
+  versions(objetId: string, signal?: AbortSignal): Promise<VersionCarte[]>;
+  enregistrerTexte(objetId: string, version: number, contenu: string): Promise<{ version: number }>;
+  restaurerVersion(objetId: string, version: number, cible: number): Promise<{ version: number }>;
   /** `versions` : version connue de chaque objet ; rejet 409 (ErreurApi) si l'un d'eux a changé ailleurs. */
   supprimer(ids: string[], restaurer?: boolean, versions?: Record<string, number>): Promise<{ versions?: Record<string, number> }>;
   lier(source: string, cible: string, libelle: string, style: StyleLien): Promise<string>;
@@ -136,6 +145,18 @@ export class SourceReelle implements Source {
       "/api/v2/objets/lot", { modifications: mods });
     return r.resultats;
   }
+  async versions(objetId: string, signal?: AbortSignal) {
+    const chemin = "/api/v2/objets/" + encodeURIComponent(objetId) + "/versions?espace=" + encodeURIComponent(this.espace);
+    return (await json<{ versions: VersionCarte[] }>(chemin, { signal })).versions;
+  }
+  enregistrerTexte(objetId: string, version: number, contenu: string) {
+    return poster<{ version: number }>("/api/v2/objets/" + encodeURIComponent(objetId) + "/texte",
+      { espace: this.espace, version, contenu });
+  }
+  restaurerVersion(objetId: string, version: number, cible: number) {
+    return poster<{ version: number }>("/api/v2/objets/" + encodeURIComponent(objetId) + "/restaurer-version",
+      { espace: this.espace, version, cible });
+  }
   supprimer(ids: string[], restaurer = false, versions?: Record<string, number>) {
     return poster<{ versions?: Record<string, number> }>("/api/v2/objets/supprimer", { ids, restaurer, ...(versions ? { versions } : {}) });
   }
@@ -189,13 +210,27 @@ export class SourceReelle implements Source {
   }
 }
 
+const TYPES_TEXTE = new Set<ObjetBoard["type"]>(["note", "texte", "adhesif", "texte_libre"]);
+
 /** Démo en mémoire : chaque modification vit le temps de l'onglet. */
 export class SourceDemo implements Source {
   demo = true;
   espace: string;
+  private versionsDemo = new Map<string, VersionCarte[]>();
   constructor(etat: EtatBoard = fixtureDemo(), espace = "Refonte de l'accueil") {
-    this.etat = etat;
+    this.etat = structuredClone(etat);
     this.espace = espace;
+    const note = this.etat.objets.find(o => o.id === "BO-demo-note" && o.type === "note" && o.version === 1);
+    if (note) {
+      note.version = 3;
+      note.cree = note.maj - 7200;
+      this.versionsDemo.set(note.id, [
+        { version: 2, cree: note.maj - 3600, contenu: "**Objectif** : un accueil qui montre le vrai Board dès l'ouverture.\n\n" +
+          "- Reprendre les missions en cours\n- Aucune donnée inventée\n- Tester sur mobile" },
+        { version: 1, cree: note.cree, contenu: "**Objectif** : retrouver ses projets dès l’ouverture du Studio.\n\n" +
+          "- Afficher les projets récents\n- Pouvoir reprendre une mission" },
+      ]);
+    }
   }
   private reglagesDemo: ReglagesBoard = { auto_analyse: true, actions_auto: true };
   async espaces() {
@@ -247,14 +282,49 @@ export class SourceDemo implements Source {
     });
     return id;
   }
+  async versions(objetId: string, signal?: AbortSignal): Promise<VersionCarte[]> {
+    signal?.throwIfAborted();
+    if (!this.etat.objets.some(o => o.id === objetId)) throw new ErreurApi("Carte introuvable.", 404);
+    return structuredClone(this.versionsDemo.get(objetId) ?? []);
+  }
+  private appliquerModification(o: ObjetBoard, champs: Modification["champs"]) {
+    const { verrouille, ...reste } = champs;
+    if (typeof champs.contenu === "string" && champs.contenu !== o.contenu && TYPES_TEXTE.has(o.type)) {
+      const precedente = { version: o.version, cree: o.maj, contenu: o.contenu };
+      this.versionsDemo.set(o.id, [precedente, ...(this.versionsDemo.get(o.id) ?? [])].slice(0, 10));
+    }
+    Object.assign(o, reste);
+    if (verrouille !== undefined) o.verrouille = verrouille ? 1 : 0;
+    o.maj = Date.now() / 1000;
+    o.version += 1;
+  }
+  private texteModifiable(objetId: string, version: number) {
+    const o = this.etat.objets.find(o => o.id === objetId);
+    if (!o) throw new ErreurApi("Carte introuvable.", 404);
+    if (!TYPES_TEXTE.has(o.type)) throw new ErreurApi("Cette carte ne contient pas de texte modifiable.", 400);
+    if (o.version !== version) throw new ErreurApi("La carte a changé depuis son ouverture.", 409);
+    if (o.verrouille) throw new ErreurApi("La carte est verrouillée.", 409);
+    return o;
+  }
+  async enregistrerTexte(objetId: string, version: number, contenu: string) {
+    const o = this.texteModifiable(objetId, version);
+    if (o.contenu !== contenu) this.appliquerModification(o, { contenu });
+    return { version: o.version };
+  }
+  async restaurerVersion(objetId: string, version: number, cible: number) {
+    const o = this.texteModifiable(objetId, version);
+    const archive = this.versionsDemo.get(objetId)?.find(v => v.version === cible);
+    if (!archive) throw new ErreurApi("Cette version n’est plus disponible.", 404);
+    if (o.contenu !== archive.contenu) this.appliquerModification(o, { contenu: archive.contenu });
+    return { version: o.version };
+  }
   async modifier(mods: Modification[]) {
     return mods.map((m) => {
       const o = this.etat.objets.find((x) => x.id === m.id);
       if (!o) return { id: m.id, ok: false, erreur: "objet inconnu" };
-      const { verrouille, ...reste } = m.champs;
-      Object.assign(o, reste);
-      if (verrouille !== undefined) o.verrouille = verrouille ? 1 : 0;
-      o.version += 1;
+      if (m.version !== undefined && m.version !== o.version) return { id: m.id, ok: false, code: "conflit", erreur: "La carte a changé." };
+      if (o.verrouille && m.champs.contenu !== undefined) return { id: m.id, ok: false, code: "verrouille", erreur: "La carte est verrouillée." };
+      this.appliquerModification(o, m.champs);
       return { id: m.id, ok: true, version: o.version };
     });
   }
@@ -349,12 +419,15 @@ export class SourceDemo implements Source {
       ? { ...o, mission: { ...o.mission, approbations_en_attente: 0 } } : o);
   }
   async commentaires(objetId: string) {
-    return this.commentairesDemo.get(objetId) ?? [];
+    return structuredClone(this.commentairesDemo.get(objetId) ?? []);
   }
   async commenter(objetId: string, texte: string) {
-    const l = this.commentairesDemo.get(objetId) ?? [];
-    l.push({ id: this.id("CM"), auteur: "vous (démo)", texte, cree: Date.now() / 1000 });
-    this.commentairesDemo.set(objetId, l);
+    const o = this.etat.objets.find(o => o.id === objetId);
+    if (!o) throw new ErreurApi("Carte introuvable.", 404);
+    const commentaire = { id: this.id("CM"), auteur: "vous (démo)", texte, cree: Date.now() / 1000 };
+    const suite = [...(this.commentairesDemo.get(objetId) ?? []), commentaire];
+    this.commentairesDemo.set(objetId, suite);
+    o.commentaires = suite.length;
   }
   async relecture(objetId: string, action: "demander" | "annuler" | "rendre", options: { verdict?: "pret" | "corrections"; avis?: string } = {}) {
     const maintenant = Date.now() / 1000;

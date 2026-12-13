@@ -1,7 +1,7 @@
 // Cartes intelligentes : chaque type de carte déclare ici ses actions contextuelles. Elles apparaissent dans la barre
 // flottante au-dessus de la sélection et dans le menu contextuel, et restent trouvables dans la palette.
 // Aucune de ces actions ne lance un agent ni un effet externe sans que le libellé le dise.
-import { FileCheck2, FileWarning, ImageDown, Link2, ListTodo, Minimize2, PanelRight, ScanSearch, Spline, ThumbsUp, Trash2 } from "lucide-react";
+import { BookOpen, FileCheck2, FileWarning, ImageDown, Link2, ListTodo, Minimize2, PanelRight, ScanSearch, Spline, ThumbsUp, Trash2 } from "lucide-react";
 import { cartesProches, estLivrable } from "../../cartes/etat";
 import { COULEURS, type NomCouleur } from "../../etat/ui";
 import { TAILLES } from "../../nodes/contexte";
@@ -85,6 +85,11 @@ const relations: Commande<ContexteBoard>[] = (Object.keys(NOMS_RELATION) as Styl
 }));
 
 export const commandesCartes: Commande<ContexteBoard>[] = [
+  { id: "carte.fiche", libelle: "Ouvrir la fiche", icone: BookOpen, raccourci: "mod+entree", categorie: "Carte",
+    niveau: "lecture", emplacements: ["flottante", "menu"], motsCles: "ouvrir mémoire discussion versions historique restaurer agents",
+    concerne: (c) => !c.lien && !!un(c) && !deType(c, "trait", "forme", "fleche", "cadre"),
+    disponible: (c) => !enLecture(c) && !c.lien && !!un(c) && !deType(c, "trait", "forme", "fleche", "cadre"),
+    raison: (c) => raisonLecture(c) ?? RAISON_UNE_CARTE, executer: (c) => c.b.ouvrirFiche(un(c)!.id) },
   { id: "carte.ouvrir", libelle: "Ouvrir les détails", icone: PanelRight, raccourci: "entree", categorie: "Carte", niveau: "lecture", emplacements: ["flottante", "menu"],
     disponible: (c) => c.ui.presentation === null && cartes(c).length === 1 && c.selection.length === 1,
     raison: (c) => (c.ui.presentation !== null ? "Les détails sont masqués pendant la présentation" : RAISON_UNE_CARTE), executer: (c) => c.b.inspecter(un(c)!.id) },
