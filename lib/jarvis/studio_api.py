@@ -44,6 +44,8 @@ DOSSIER = Path(__file__).resolve().parent
 COOKIE = "jarvis_studio"
 SESSION_S = 12 * 3600
 CORPS_MAX = 60_000
+CORPS_TEXTE_MAX = 50_000 * 6 + 512  # texte JSON échappé (\uXXXX), nom du projet et enveloppe
+ROUTE_TEXTE = re.compile(r"/api/v2/objets/(BO-[0-9a-f]{12})/(texte|restaurer-version)")
 HOTES_LOCAUX = ("localhost", "127.0.0.1", "::1")
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; "
        "base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
@@ -162,16 +164,18 @@ class Handler(BaseHTTPRequestHandler):
     def _authentifie(self) -> bool:
         return _session_valide(self._cookie())
 
-    def _corps(self) -> dict | None:
+    def _corps(self, limite: int) -> dict | None:
         try:
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
+            self.close_connection = True
             return None
-        if n <= 0 or n > CORPS_MAX:
+        if n <= 0 or n > limite:
+            self.close_connection = True  # ne pas interpréter le corps non lu comme une deuxième requête
             return None
         try:
             data = json.loads(self.rfile.read(n).decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
+        except (ValueError, RecursionError):
             return None
         return data if isinstance(data, dict) else None
 
@@ -323,6 +327,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._fichier(*board.fichier(org, m.group(1)))
             elif m := re.match(r"^/api/v2/objets/(BO-[0-9a-f]{12})/commentaires$", route):
                 self._json(200, {"commentaires": board.commentaires(org, m.group(1))})
+            elif m := re.fullmatch(r"/api/v2/objets/(BO-[0-9a-f]{12})/versions", route):
+                parametres = parse_qs(url.query, keep_blank_values=True)
+                if set(parametres) != {"espace"} or len(parametres["espace"]) != 1:
+                    raise ValueError
+                self._json(200, {"versions": board.versions_texte(org, parametres["espace"][0], m.group(1))})
             else:
                 self._erreur(404, "Route inconnue.")
         except CoffreError:
@@ -525,9 +534,11 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._televerser(missions.tenant_local())
             return
-        corps = self._corps()
+        texte = ROUTE_TEXTE.fullmatch(route)
+        limite = CORPS_TEXTE_MAX if texte and texte.group(2) == "texte" else CORPS_MAX
+        corps = self._corps(limite)
         if corps is None:
-            self._erreur(400, "Corps JSON attendu (60 000 octets au plus).")
+            self._erreur(400, f"Corps JSON attendu ({limite:,} octets au plus).".replace(",", " "))
             return
         if route == "/api/session":
             attendu = jeton()
@@ -646,6 +657,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._erreur(400, "« champs » : objet attendu")
                 return
             self._json(200, board.mettre_a_jour(org, m.group(1), champs, version=corps.get("version"), par="studio"))
+        elif m := ROUTE_TEXTE.fullmatch(route):
+            champ = "contenu" if m.group(2) == "texte" else "cible"
+            if set(corps) != {"espace", "version", champ}:
+                raise missions.MissionError("board", f"Champs attendus : espace, version et {champ}.")
+            self._json(200, board.ecrire_texte(org, corps["espace"], m.group(1), version=corps["version"],
+                                               par="studio", **{champ: corps[champ]}))
         elif route == "/api/v2/reglages":
             valeurs = {k: corps[k] for k in ("auto_analyse", "actions_auto") if isinstance(corps.get(k), bool)}
             if not valeurs:

@@ -1,10 +1,10 @@
 // Le Board : assemble la couche de données (src/donnees), le registre de commandes (src/commandes), le canevas
 // (src/board) et la coque (barres, panneau, dialogues). Les interactions vivent dans leurs modules ; ce fichier
 // ne fait que les brancher.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useReactFlow, type Edge, type Node } from "@xyflow/react";
 import type { Source } from "./api";
-import { MAX_SOURCES, placerMission, sourceBrief, type SourceBrief } from "./board/brief";
+import { citerCommentaire, MAX_SOURCES, placerMission, sourceBrief, type SourceBrief } from "./board/brief";
 import { Canevas } from "./board/Canevas";
 import { genererCharge, lireUrl } from "./board/noeuds";
 import { useClavier } from "./board/useClavier";
@@ -30,6 +30,9 @@ import { ContexteActions, type ActionsBoard } from "./nodes/contexte";
 import { indexDe, sousLePoint } from "./outils/espace";
 import type { DonneesNoeud, EtatBoard, ObjetBoard } from "./types";
 
+const FilCarte = lazy(() => import("./cartes/FilCarte").then(m => ({ default: m.FilCarte })));
+const FicheCarte = lazy(() => import("./cartes/FicheCarte"));
+
 type Toast = { id: number; texte: string } & OptionsToast;
 
 interface Props {
@@ -43,7 +46,13 @@ export function Board({ source, charge }: Props) {
   const [filtre, setFiltre] = useState<Filtre>(initial.filtre);
   const [prio, setPrio] = useState(initial.priorite);
   const [recherche, setRecherche] = useState(initial.q);
-  const [dialogueMission, setDialogueMission] = useState<SourceBrief[] | null>(null);
+  const [dialogueMission, setDialogueMission] = useState<{ sources: SourceBrief[]; contexte?: string } | null>(null);
+  const [fiche, ouvrirFiche] = useState<string | null>(null);
+  const brouillons = useRef(new Map<string, string>());
+  const preparerDepuisCarte = useCallback((carte: ObjetBoard, commentaire?: string) => {
+    ouvrirFiche(null);
+    setDialogueMission({ sources: [sourceBrief(carte)], contexte: commentaire && citerCommentaire(commentaire) });
+  }, []);
   // Conserver la position d'une tentative dont la réponse a pu être perdue.
   const tentative = useRef<{ operation: string; x: number; y: number } | null>(null);
   const [selection, setSelection] = useState<string[]>([]);
@@ -102,12 +111,13 @@ export function Board({ source, charge }: Props) {
   const ingestion = useIngestion(source, file, lireServices);
   const b = useServices({
     source, store, file, sync, creerObjet, rf, historique: registre.historique, toast,
+    ouvrirFiche,
     ouvrirMission: (cartes = []) => {
       if (cartes.length > MAX_SOURCES) {
         toast("Sélectionne au maximum " + MAX_SOURCES + " sources pour une mission");
         return;
       }
-      setDialogueMission(cartes.map(sourceBrief));
+      setDialogueMission({ sources: cartes.map(sourceBrief) });
     },
     saisirLien: () => setSaisieUrl(true),
     choisirFichiers: ingestion.choisirFichiers, collerPressePapiers: ingestion.collerPressePapiers,
@@ -264,6 +274,10 @@ export function Board({ source, charge }: Props) {
             </Canevas>
             {!immersif && (
               <Panneau source={source} objet={selectionne} liens={etat?.liens} inspecterCarte={inspecterCarte} objets={etat?.objets ?? []} evenements={evenements} approbations={demandes} tick={tick}
+                discussion={selectionne && !fiche && <Suspense fallback={<p role="status">Ouverture de la discussion…</p>}>
+                  <FilCarte source={source} objet={selectionne} tick={tick} brouillons={brouillons.current}
+                    actualiser={id => sync.lireMaintenant([id])} proposer={texte => preparerDepuisCarte(selectionne, texte)}/>
+                </Suspense>}
                 priorite={actions.priorite} modifierMeta={(o, meta) => void b.modifier([{ id: o.id, champs: { meta } }], "Étiquettes")}
                 decider={async (id, accord) => {
                   await source.decider(id, accord);
@@ -297,7 +311,14 @@ export function Board({ source, charge }: Props) {
           </div>
         </div>
         {paletteOuverte && <Palette fermer={() => ui.definir({ palette: false })} />}
-        <DialogueMission ouvert={dialogueMission !== null} selection={dialogueMission ?? undefined} objets={etat?.objets}
+        {fiche && etat && <Suspense fallback={<div role="status" className="rc-attente">Ouverture de la fiche…</div>}>
+          <FicheCarte id={fiche} etat={etat} source={source} tick={tick} brouillons={brouillons.current}
+            fermer={() => ouvrirFiche(null)} localiser={id => { ouvrirFiche(null); inspecterCarte(id); }}
+            proposer={preparerDepuisCarte}
+            repos={() => file.repos()} actualiser={id => sync.lireMaintenant([id])} />
+        </Suspense>}
+        <DialogueMission ouvert={dialogueMission !== null} selection={dialogueMission?.sources}
+          contexteInitial={dialogueMission?.contexte} objets={etat?.objets}
           demo={source.demo} fermer={() => setDialogueMission(null)} lancer={lancerMission} />
         {visionneuse && (
           <div className="visionneuse" role="dialog" aria-label={visionneuse.titre || "Image"} onClick={() => setVisionneuse(null)}

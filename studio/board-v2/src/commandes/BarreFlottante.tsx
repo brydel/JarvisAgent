@@ -14,7 +14,7 @@ import { libelleDe } from "./types";
 
 // Les actions fréquentes restent sous le pointeur. Le menu du registre donne accès aux autres.
 const rapides = [
-  "mission.selection", "carte.relier", "carte.analyser", "carte.tacheInspiree", "carte.relecture",
+  "carte.fiche", "mission.selection", "carte.relier", "carte.analyser", "carte.tacheInspiree", "carte.relecture",
   "disposition.aligner.gauche", "disposition.aligner.haut", "edition.encadrer", "edition.dupliquer", "edition.supprimer",
 ];
 const transformation = (s: { transform: [number, number, number] }) => s.transform;
@@ -67,8 +67,8 @@ export function BarreFlottante({ selection }: { selection: ObjetBoard[] }) {
             {i > 0 && proposees[i - 1]!.cmd.categorie !== cmd.categorie && <span className="sep" aria-hidden />}
             <button type="button" title={titreCommande(cmd, c)} aria-label={etat.disponible ? libelle : `${libelle} — indisponible : ${etat.raison}`}
               aria-pressed={cmd.actif ? Boolean(cmd.actif(c)) : undefined} aria-disabled={!etat.disponible || undefined}
-              className={cmd.id === "mission.selection" ? "preparer-mission" : cmd.id === "edition.supprimer" ? "danger" : undefined} onClick={() => executer(cmd.id, "flottante", { selection })}>
-              {Icone ? <Icone size={16} aria-hidden /> : libelle}{cmd.id === "mission.selection" && "Mission"}
+              className={cmd.id === "carte.fiche" ? "ouvrir-fiche" : cmd.id === "mission.selection" ? "preparer-mission" : cmd.id === "edition.supprimer" ? "danger" : undefined} onClick={() => executer(cmd.id, "flottante", { selection })}>
+              {Icone ? <Icone size={16} aria-hidden /> : libelle}{cmd.id === "carte.fiche" && "Fiche"}{cmd.id === "mission.selection" && "Mission"}
             </button>
           </span>
         );

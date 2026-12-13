@@ -59,7 +59,7 @@ function double(objets: ObjetBoard[], liens: LienBoard[] = []): Double {
     selectionner: (ids) => { d.selection = ids; }, inspecter: (id) => { d.journal.push(`inspecter:${id}`); },
     ajuster: () => { d.journal.push("ajuster"); }, zoomer: (f) => { d.journal.push(`zoomer:${f}`); }, zoomA: (z) => { d.journal.push(`zoomA:${z}`); },
     cadrer: (z) => { d.journal.push(`cadrer:${z.x},${z.y}`); }, montrer: (z) => { d.journal.push(`montrer:${z.x},${z.y}`); }, centreVue: () => ({ x: 0, y: 0 }),
-    toast: (t) => { d.toasts.push(t); }, ouvrirMission: () => { d.journal.push("mission"); }, saisirLien: () => { d.journal.push("lien"); },
+    toast: (t) => { d.toasts.push(t); }, ouvrirFiche: (id) => { d.journal.push(`fiche:${id}`); }, ouvrirMission: () => { d.journal.push("mission"); }, saisirLien: () => { d.journal.push("lien"); },
     choisirFichiers: (a) => { d.journal.push(`fichiers:${a}`); }, collerPressePapiers: async () => { d.journal.push("pressePapiers"); },
     contextualiser: (id) => { d.journal.push(`analyser:${id}`); }, exporterPng: async (ids, nom) => { d.journal.push(`png:${ids.join(",")}:${nom}`); },
     pleinEcran: async (actif) => { ui.definir({ pleinEcran: actif }); },
@@ -216,7 +216,7 @@ describe("catalogue des commandes du Board", () => {
   it("chaque commande a un identifiant « domaine.action », un libellé français et une catégorie", () => {
     const d = double([carte("A")]);
     const toutes = registre.toutes();
-    expect(toutes.length).toBe(112);  // Inclut la préparation de mission sur sélection.
+    expect(toutes.length).toBe(113);  // Inclut la fiche de la carte.
     for (const c of toutes) {
       expect(c.id).toMatch(/^[a-z]+(\.[a-zA-Z0-9]+)+$/);
       expect(libelleDe(c, ctx(d, ["A"])).length).toBeGreaterThan(3);

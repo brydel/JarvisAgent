@@ -31,7 +31,7 @@ SCHEMA = Path(__file__).with_name("schema.sql")
 # ordre d'import (clés étrangères) : parents d'abord ; les comptes n'existent pas en SQLite
 ORDRE_IMPORT = ("organisations", "reglages_tenant", "executants", "connexions", "missions", "taches", "tentatives",
                 "approbations", "artefacts", "board_objets", "evenements", "board_liens", "board_assets",
-                "board_commentaires", "effets_outbox", "effets_inbox")
+                "board_commentaires", "effets_outbox", "effets_inbox", "board_versions_texte")
 
 
 def dossier_config() -> Path:
@@ -98,6 +98,8 @@ def preparer(base: str = "jarvis", *, port: int = 5432, nouveau_mot_de_passe: bo
         conn.execute(sql.SQL("GRANT SELECT, INSERT, UPDATE ON {} TO {}").format(
             sql.SQL(", ").join(sql.Identifier(t) for t in ECRITURE), ident))
         conn.execute(sql.SQL("GRANT SELECT, INSERT ON evenements TO {}").format(ident))  # journal : ajout seul
+        # La rotation de l'historique supprime les anciennes versions sans jamais les réécrire.
+        conn.execute(sql.SQL("GRANT SELECT, INSERT, DELETE ON board_versions_texte TO {}").format(ident))
         conn.execute(sql.SQL("GRANT SELECT ON meta TO {}").format(ident))
         conn.execute(sql.SQL("GRANT USAGE ON SEQUENCE evenements_seq_seq TO {}").format(ident))
         for f in FONCTIONS:
@@ -125,6 +127,10 @@ def migrer_depuis_sqlite(chemin: Path, base: str = "jarvis") -> dict:
             if conn.execute("SELECT COUNT(*) AS n FROM missions").fetchone()["n"]:
                 raise RuntimeError("la base PostgreSQL contient déjà des missions : migration refusée")
             for table in ORDRE_IMPORT:
+                if table == "board_versions_texte" and not src.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+                    bilan[table] = 0  # ancienne installation sans historique
+                    continue
                 lignes = [dict(r) for r in src.execute(f"SELECT * FROM {table}")]
                 if not lignes:
                     bilan[table] = 0
@@ -135,14 +141,16 @@ def migrer_depuis_sqlite(chemin: Path, base: str = "jarvis") -> dict:
                     sql.SQL(", ").join(sql.Placeholder() * len(cols)))
                 with conn.cursor() as cur:
                     cur.executemany(requete, [tuple(l[c] for c in cols) for l in lignes])
-                cle = "seq" if table == "evenements" else ("tenant_id" if table == "reglages_tenant" else
-                                                          "id" if "id" in cols else None)
-                if cle:  # relecture et comparaison valeur par valeur
-                    relu = {r[cle]: r for r in conn.execute(sql.SQL("SELECT * FROM {}").format(sql.Identifier(table)))}
+                cles = {"evenements": ("seq",), "reglages_tenant": ("tenant_id",),
+                        "board_versions_texte": ("tenant_id", "objet_id", "version")}.get(table, ("id",) if "id" in cols else ())
+                if cles:  # relecture et comparaison valeur par valeur
+                    lecture = conn.execute(sql.SQL("SELECT * FROM {}").format(sql.Identifier(table)))
+                    relu = {tuple(r[k] for k in cles): r for r in lecture}
                     for l in lignes:
-                        r = relu.get(l[cle])
+                        cle = tuple(l[k] for k in cles)
+                        r = relu.get(cle)
                         if r is None or any(_diff(l[c], r[c]) for c in cols):
-                            raise RuntimeError(f"vérification échouée : {table} {l[cle]}")
+                            raise RuntimeError(f"vérification échouée : {table} {cle}")
                 bilan[table] = len(lignes)
             conn.execute("SELECT setval('evenements_seq_seq', GREATEST((SELECT COALESCE(MAX(seq), 0) FROM evenements), 1))")
     finally:

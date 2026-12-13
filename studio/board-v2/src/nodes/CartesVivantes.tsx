@@ -25,11 +25,10 @@ export const NoteNode = memo(function NoteNode({ data, selected }: P) {
     window.clearTimeout(minuterie.current);
     minuterie.current = window.setTimeout(() => {
       if (valeur === o.contenu) return;
-      const historique = [{ ts: Date.now() / 1000, extrait: o.contenu.slice(0, 400) }, ...(o.meta.historique ?? [])].slice(0, 5);
-      a.modifier(o.id, { contenu: valeur, meta: { ...o.meta, historique } });
+      a.modifier(o.id, { contenu: valeur });
     }, 600);
-  }, [a, o.contenu, o.id, o.meta]);
-  useEffect(() => () => window.clearTimeout(minuterie.current), []);
+  }, [a, o.contenu, o.id]);
+  useEffect(() => () => window.clearTimeout(minuterie.current), [o.verrouille]);
   const entourer = (avant: string, apres = avant) => {
     const z = zone.current;
     if (!edition || !z) {
@@ -45,9 +44,8 @@ export const NoteNode = memo(function NoteNode({ data, selected }: P) {
   const terminer = () => {
     setEdition(false);
     window.clearTimeout(minuterie.current);
-    if (texte !== o.contenu) {
-      const historique = [{ ts: Date.now() / 1000, extrait: o.contenu.slice(0, 400) }, ...(o.meta.historique ?? [])].slice(0, 5);
-      a.modifier(o.id, { contenu: texte, meta: { ...o.meta, historique } });
+    if (!o.verrouille && texte !== o.contenu) {
+      a.modifier(o.id, { contenu: texte });
     }
   };
   return (
@@ -57,23 +55,23 @@ export const NoteNode = memo(function NoteNode({ data, selected }: P) {
         <div className="titre-carte">{o.meta.titre || "Note"}</div>
       </div>
       <div className="barre-format nodrag" role="toolbar" aria-label="Mise en forme">
-        <button type="button" aria-label="Gras" onClick={() => entourer("**")}><Bold size={20} /></button>
-        <button type="button" aria-label="Italique" onClick={() => entourer("*")}><Italic size={20} /></button>
-        <button type="button" aria-label="Souligné" onClick={() => entourer("__")}><Underline size={20} /></button>
-        <button type="button" aria-label="Liste" onClick={() => entourer("\n- ", "")}><List size={20} /></button>
-        <button type="button" aria-label="Modifier le texte" onClick={() => (edition ? terminer() : setEdition(true))}>
+        <button type="button" disabled={!!o.verrouille} aria-label="Gras" onClick={() => entourer("**")}><Bold size={20} /></button>
+        <button type="button" disabled={!!o.verrouille} aria-label="Italique" onClick={() => entourer("*")}><Italic size={20} /></button>
+        <button type="button" disabled={!!o.verrouille} aria-label="Souligné" onClick={() => entourer("__")}><Underline size={20} /></button>
+        <button type="button" disabled={!!o.verrouille} aria-label="Liste" onClick={() => entourer("\n- ", "")}><List size={20} /></button>
+        <button type="button" disabled={!!o.verrouille} aria-label="Modifier le texte" onClick={() => (edition ? terminer() : setEdition(true))}>
           {edition ? <Check size={20} /> : <Pencil size={20} />}
         </button>
       </div>
       {edition ? (
-        <textarea ref={zone} className="nodrag nowheel nopan" value={texte} autoFocus aria-label="Texte de la note" maxLength={50000}
+        <textarea ref={zone} readOnly={!!o.verrouille} className="nodrag nowheel nopan" value={texte} autoFocus aria-label="Texte de la note" maxLength={50000}
           onChange={(e) => {
             setTexte(e.target.value);
             enregistrer(e.target.value);
           }}
           onBlur={terminer} onKeyDown={(e) => e.key === "Escape" && terminer()} />
       ) : (
-        <div className="texte" onDoubleClick={() => setEdition(true)}>{rendreNote(o.contenu)}</div>
+        <div className="texte" onDoubleClick={() => !o.verrouille && setEdition(true)}>{rendreNote(o.contenu)}</div>
       )}
       <Tags tags={o.meta.tags} max={2} />
     </CardShell>

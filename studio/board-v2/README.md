@@ -55,6 +55,21 @@ Sur `/v2/?demo=1&vue=board`, la simulation dépose une note et ses liens en mém
 
 Après compilation, `npx playwright test capture-rapide.spec.ts brief-selection.spec.ts canevas.spec.ts` vérifie les gestes, le dialogue et la persistance dans un serveur de test isolé. Pour mesurer la fluidité sur la scène de démonstration, exécuter `npx playwright test /perf.spec.ts` séparément.
 
+## Fiches de cartes
+
+Dans la [démo du Board](/v2/?demo=1&vue=board&carte=BO-demo-note), la **Note de cadrage** est déjà sélectionnée. Choisis **Fiche**, utilise le menu de la carte ou appuie sur `Ctrl/Cmd + Entrée` depuis le canevas.
+
+- **Mémoire** permet de suivre une relation, d’ouvrir une mission liée et de consulter la progression de son équipe. La flèche de retour rouvre la fiche précédente. **Mots en commun** propose jusqu’à trois rapprochements calculés dans le navigateur, sans créer de liens. Cette recherche s’active pour les projets de 300 cartes au plus quand la carte a moins de cinq relations.
+- **Discussion** partage les commentaires et le brouillon avec le panneau latéral. Les brouillons restent en mémoire par carte pendant la session du Board. **Préparer une mission** reprend le commentaire choisi et un extrait de la carte dans un brief modifiable. Vérifie le contexte avant de lancer la mission.
+- **Versions** permet de comparer une note, un pense-bête ou un texte libre à une version antérieure, de relire l’original puis de confirmer sa restauration. Seul le texte est remplacé. Le contenu précédent reste disponible dans l’historique. Les cartes verrouillées restent consultables.
+- **Modifier** ouvre l’éditeur. En cas de changement simultané, vérifie le texte reçu avant de reprendre ton brouillon et de l’enregistrer. La reprise seule ne publie rien. Dans la fiche, enregistrer ou restaurer un texte ne lance aucune analyse.
+
+Le serveur conserve au plus dix versions antérieures complètes par carte, chargées à l’ouverture de **Versions**. Un déplacement peut changer le numéro de la carte sans produire d’archive. Les anciens extraits tronqués ne permettent pas de reconstituer les versions complètes. L’historique démarre avec la première modification de texte sur la nouvelle version du serveur.
+
+SQLite crée la table automatiquement. Sur PostgreSQL, appliquer le schéma avant de déployer le serveur. Depuis la racine du dépôt, utiliser `cd services/controle_pg && python3 -m controle_pg preparer` avec `--base` si la base porte un autre nom que `jarvis`. Le rôle applicatif reste soumis aux règles d’isolation par organisation.
+
+Après compilation, `npx playwright test fiche-carte.spec.ts` vérifie la persistance, la gestion des conflits, les brouillons par carte et le passage d’un commentaire au brief sur téléphone.
+
 ## Autres vues
 
 - Ouvrir : `jarvis mission studio` (affiche le lien V2), ou `/v2/?demo=1` pour les données fictives signalées « DÉMO ».

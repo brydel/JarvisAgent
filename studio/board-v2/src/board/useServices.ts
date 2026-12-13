@@ -29,6 +29,7 @@ export interface Entrees {
   rf: Rf;
   historique: Historique;
   toast(texte: string, options?: OptionsToast): void;
+  ouvrirFiche(id: string): void;
   ouvrirMission(selection?: ObjetBoard[]): void;
   saisirLien(): void;
   choisirFichiers(accept: string): void;
@@ -235,6 +236,7 @@ export function useServices(e: Entrees): ServicesBoard {
       },
 
       toast: (texte, options) => E().toast(texte, options),
+      ouvrirFiche: (id) => E().ouvrirFiche(id),
       ouvrirMission: (selection) => E().ouvrirMission(selection),
       saisirLien: () => E().saisirLien(),
       choisirFichiers: (accept) => E().choisirFichiers(accept),

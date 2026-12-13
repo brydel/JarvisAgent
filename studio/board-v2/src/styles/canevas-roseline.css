@@ -41,3 +41,11 @@
 .sources-mission button:hover { background: var(--rl-survol); }
 .sources-mission button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sources-mission button svg { flex: none; }
+.canevas .selection button.ouvrir-fiche {
+  color: var(--rl-titre); padding-inline: 10px; gap: 6px; background: var(--rl-voile);
+}
+.canevas .selection button.ouvrir-fiche:hover { background: var(--rl-survol); }
+.rc-attente {
+  position: fixed; inset: auto 50% 5%; translate: 50% 0; width: max-content; z-index: 100;
+  border: 1px solid var(--rl-bord); border-radius: 32px; background: var(--rl-panneau); padding: 10px 22px;
+}

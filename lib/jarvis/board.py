@@ -41,6 +41,8 @@ TAILLE_MIN, TAILLE_MAX = 40.0, 4000.0
 CHAMPS_MAJ = ("x", "y", "largeur", "hauteur", "z", "priorite", "meta", "contenu", "verrouille", "parent_id")
 STYLES_LIEN = ("defaut", "inspire", "alimente", "utilise", "depend")
 CLES_CHEF = ("jarvis_resume", "propositions", "jarvis_mission", "brief_initial")  # écrites par le moteur seul
+TYPES_TEXTE = ("note", "texte", "adhesif", "texte_libre")
+VERSIONS_TEXTE_MAX = 10
 
 
 # --- Reconnaissance du type par les octets ---------------------------------------------------------------
@@ -272,6 +274,102 @@ def _valider_maj(champs: dict) -> dict:
     return propres
 
 
+def _espace_texte(espace: str) -> None:
+    # Le projet doit être explicite et exact. Aucun repli sur « accueil » ou nom tronqué.
+    if not isinstance(espace, str) or not espace.strip() or len(espace) > ESPACE_MAX or not espace.isprintable():
+        raise MissionError("board", "Indiquez le projet de la carte.")
+
+
+def versions_texte(tenant_id: str, espace: str, objet_id: str) -> list[dict]:
+    """Anciennes versions uniquement. Une seule lecture vérifie aussi que la carte est toujours accessible."""
+    _espace_texte(espace)
+    c = _connecter(tenant_id)
+    try:
+        lignes = c.execute(
+            "SELECT o.type, v.version, v.cree, v.contenu FROM board_objets o LEFT JOIN board_versions_texte v "
+            "ON v.tenant_id=o.tenant_id AND v.objet_id=o.id WHERE o.tenant_id=? AND o.espace=? AND o.id=? "
+            "AND o.supprime=0 ORDER BY v.version DESC LIMIT ?", (tenant_id, espace, objet_id, VERSIONS_TEXTE_MAX)
+        ).fetchall()
+    finally:
+        c.close()
+    if not lignes:
+        raise MissionError("inconnue", "Carte introuvable dans ce projet.")
+    if lignes[0]["type"] not in TYPES_TEXTE:
+        raise MissionError("board", "Cette carte ne possède pas d'historique de texte.")
+    return [{"version": r["version"], "cree": r["cree"], "contenu": r["contenu"]}
+            for r in lignes if r["version"] is not None]
+
+
+def _historiser_texte(c, o) -> None:
+    """Conserve le texte remplacé dans la transaction de la carte, avec sa version avant modification."""
+    cle = (o["tenant_id"], o["id"])
+    c.execute("INSERT INTO board_versions_texte (tenant_id, objet_id, version, cree, contenu) VALUES (?,?,?,?,?)",
+              (*cle, o["version"], o["maj"] or o["cree"], o["contenu"]))
+    # Les déplacements incrémentent aussi la version de la carte. Les numéros conservés peuvent donc avoir des trous.
+    c.execute("DELETE FROM board_versions_texte WHERE tenant_id=? AND objet_id=? AND version < "
+              "(SELECT version FROM board_versions_texte WHERE tenant_id=? AND objet_id=? "
+              "ORDER BY version DESC LIMIT 1 OFFSET ?)", (*cle, *cle, VERSIONS_TEXTE_MAX - 1))
+
+
+def _objet_modifiable(c, tenant_id: str, objet_id: str, version: int | None, *, espace: str | None = None):
+    # SQLite tient déjà le verrou d'écriture. PostgreSQL doit sérialiser la lecture de la version et son remplacement.
+    verrou = " FOR UPDATE" if missions.backend().nom == "postgres" else ""
+    projet = " AND espace=?" if espace is not None else ""
+    params = (objet_id, tenant_id, espace) if espace is not None else (objet_id, tenant_id)
+    o = c.execute("SELECT * FROM board_objets WHERE id=? AND tenant_id=? AND supprime=0" + projet + verrou,
+                  params).fetchone()
+    if o is None:
+        raise MissionError("inconnue", "Carte introuvable dans ce projet.")
+    if version is not None and int(version) != o["version"]:
+        raise MissionError("conflit", f"l'objet a été modifié ailleurs (version {o['version']}, reçue {version})")
+    return o
+
+
+def _enregistrer_modification(c, o, champs: dict, *, par: str, now: float, ref: str | None = None) -> dict:
+    if o["type"] in TYPES_TEXTE and "contenu" in champs and champs["contenu"] != o["contenu"]:
+        if o["verrouille"]:
+            raise MissionError("verrouille", "Déverrouillez la carte pour modifier son texte.")
+        _historiser_texte(c, o)
+    colonnes = dict(champs)
+    if "meta" in champs:  # la référence d'une carte de travail suit meta (colonne indexée, voir travail_board)
+        colonnes["travail_ref"] = ref
+    sets = ", ".join(f"{k}=?" for k in colonnes)
+    c.execute(f"UPDATE board_objets SET {sets}, version=version+1, maj=? WHERE id=? AND tenant_id=?",
+              (*colonnes.values(), now, o["id"], o["tenant_id"]))
+    _evenement(c, o["tenant_id"], "board_maj", now=now, objet_id=o["id"], champs=sorted(champs), par=par,
+               espace=o["espace"], version=o["version"] + 1)
+    return {"version": o["version"] + 1}
+
+
+def ecrire_texte(tenant_id: str, espace: str, objet_id: str, *, version: int, par: str,
+                 contenu: str | None = None, cible: int | None = None, now: float | None = None) -> dict:
+    """Enregistre ou restaure seulement le texte d'une fiche, sans contextualisation ni lancement de mission."""
+    _espace_texte(espace)
+    if (contenu is None) == (cible is None):
+        raise MissionError("board", "Indiquez soit le texte, soit la version à restaurer.")
+    numeros = (version,) if cible is None else (version, cible)
+    if any(type(v) is not int or not 1 <= v <= 2_147_483_647 for v in numeros):
+        raise MissionError("board", "Numéro de version invalide.")
+    with transaction(tenant_id) as c:
+        o = _objet_modifiable(c, tenant_id, objet_id, version, espace=espace)
+        if o["type"] not in TYPES_TEXTE:
+            raise MissionError("board", "Cette carte ne permet pas l'édition de texte.")
+        if o["verrouille"]:
+            raise MissionError("verrouille", "Déverrouillez la carte pour modifier son texte.")
+        if cible is not None:
+            archive = c.execute("SELECT contenu FROM board_versions_texte WHERE tenant_id=? AND objet_id=? AND version=?",
+                                (tenant_id, objet_id, cible)).fetchone()
+            if archive is None:
+                raise MissionError("inconnue", "Cette version du texte n'est plus disponible.")
+            contenu = archive["contenu"]
+        champs = _valider_maj({"contenu": contenu})
+        if "\x00" in contenu:
+            raise MissionError("board", "Le texte contient un caractère nul.")
+        if contenu == o["contenu"]:
+            return {"version": version}
+        return _enregistrer_modification(c, o, champs, par=par, now=now or time.time())
+
+
 def mettre_a_jour(tenant_id: str, objet_id: str, champs: dict, *, version: int | None = None, par: str,
                   now: float | None = None) -> dict:
     """Modifie un objet. `version` : si fournie et différente de la version en base, conflit (code `conflit`)."""
@@ -280,12 +378,7 @@ def mettre_a_jour(tenant_id: str, objet_id: str, champs: dict, *, version: int |
     if not propres:
         raise MissionError("board", "rien à modifier")
     with transaction(tenant_id) as c:
-        o = c.execute("SELECT * FROM board_objets WHERE id=? AND tenant_id=? AND supprime=0",
-                      (objet_id, tenant_id)).fetchone()
-        if o is None:
-            raise MissionError("inconnue", f"objet inconnu : {objet_id}")
-        if version is not None and int(version) != o["version"]:
-            raise MissionError("conflit", f"l'objet a été modifié ailleurs (version {o['version']}, reçue {version})")
+        o = _objet_modifiable(c, tenant_id, objet_id, version)
         if o["verrouille"] and set(propres) & {"x", "y", "largeur", "hauteur"} and "verrouille" not in propres:
             raise MissionError("verrouille", "objet verrouillé : déverrouille-le avant de le déplacer")
         if propres.get("parent_id"):
@@ -302,14 +395,8 @@ def mettre_a_jour(tenant_id: str, objet_id: str, champs: dict, *, version: int |
             if erreur:
                 raise MissionError("board", erreur)
             propres["meta"] = json.dumps(nouvelle, ensure_ascii=False)
-        colonnes = dict(propres)
-        if "meta" in propres:  # la référence d'une carte de travail suit meta (colonne indexée, voir travail_board)
-            colonnes["travail_ref"] = reference_travail(nouvelle)
-        sets = ", ".join(f"{k}=?" for k in colonnes)
-        c.execute(f"UPDATE board_objets SET {sets}, version=version+1, maj=? WHERE id=? AND tenant_id=?",
-                  (*colonnes.values(), now, objet_id, tenant_id))
-        _evenement(c, tenant_id, "board_maj", now=now, objet_id=objet_id, champs=sorted(propres), par=par,
-                   espace=o["espace"], version=o["version"] + 1)
+        ref = reference_travail(nouvelle) if "meta" in propres else None
+        resultat = _enregistrer_modification(c, o, propres, par=par, now=now, ref=ref)
         # Le brief initial attend toujours la commande « Analyser avec Jarvis », même après renommage.
         a_contextualiser = ("contenu" in propres and o["type"] in ("note", "texte") and not o["mission_id"]
                             and not ancienne.get("brief_initial")
@@ -320,7 +407,7 @@ def mettre_a_jour(tenant_id: str, objet_id: str, champs: dict, *, version: int |
         except MissionError as exc:  # carte bloquée par une dépendance : le texte est enregistré, l'analyse attend
             if exc.code != "bloquee":
                 raise
-    return {"version": o["version"] + 1}
+    return resultat
 
 
 def mettre_a_jour_lot(tenant_id: str, modifications: list[dict], *, par: str) -> list[dict]:

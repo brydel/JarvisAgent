@@ -27,7 +27,7 @@ import test_missions
 import test_references
 import test_studio
 
-from jarvis import adaptateurs as ad, config, coureur, missions as mi  # noqa: E402
+from jarvis import adaptateurs as ad, board, config, coureur, missions as mi  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services" / "controle_pg"))
 try:
@@ -174,6 +174,18 @@ class RlsTest(SurPostgres, unittest.TestCase):
             n = c.execute("UPDATE missions SET objectif='détourné' WHERE tenant_id=%s", (self.b,)).rowcount
             self.assertEqual(n, 0)
 
+    def test_versions_texte_rls_sans_filtre(self):
+        for org in (self.a, self.b):
+            carte = mi.board_ajouter(org, "atelier", "texte_libre", org, auteur="test", analyser=False)
+            board.ecrire_texte(org, "atelier", carte["objet_id"], version=1, contenu="Actuel", par="test")
+        with self.app(self.a) as c:
+            self.assertEqual([r["contenu"] for r in c.execute("SELECT contenu FROM board_versions_texte")], [self.a])
+            self.assertEqual(c.execute("DELETE FROM board_versions_texte WHERE tenant_id=%s", (self.b,)).rowcount, 0)
+            with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+                c.execute("UPDATE board_versions_texte SET contenu='remplacé'")
+        with self.app() as c:
+            self.assertEqual(c.execute("SELECT * FROM board_versions_texte").fetchall(), [])
+
     def test_journal_en_ajout_seul_et_comptes_illisibles(self):
         with self.app(self.a) as c:
             for requete in ("UPDATE evenements SET type='x'", "DELETE FROM evenements", "DELETE FROM missions",
@@ -260,17 +272,21 @@ class MigrationTest(unittest.TestCase):
         rid, secret = mi.enroler_executant(org, "poste", capacites=["analyse"], fournisseurs=["factice"])
         coureur.Coureur(coureur.TransportLocal(rid, secret), {"factice": ad.Factice()}).tour()
         avant = mi.inspecter(org, o["mission_id"])
+        board.ecrire_texte(org, "accueil", o["objet_id"], version=1, contenu="Après correction", par="test")
+        historique = board.versions_texte(org, "accueil", o["objet_id"])
         nb_evenements = len(mi.evenements(org, limite=10_000))
 
         admin.supprimer_base(self.BASE_M)
         dsn = admin.preparer(self.BASE_M)
         bilan = admin.migrer_depuis_sqlite(mi.chemin_base(), self.BASE_M)
         self.assertEqual(bilan["missions"], 1)
+        self.assertEqual(bilan["board_versions_texte"], 1)
         self.assertEqual(bilan["evenements"], nb_evenements)
         with self.assertRaises(RuntimeError):  # pas de double import
             admin.migrer_depuis_sqlite(mi.chemin_base(), self.BASE_M)
 
         mi.utiliser(BackendPostgres(dsn))
+        self.assertEqual(board.versions_texte(org, "accueil", o["objet_id"]), historique)
         apres = mi.inspecter(org, o["mission_id"])
         self.assertEqual(apres["statut"], avant["statut"])
         self.assertEqual([t["transitions"] for t in apres["taches"]], [t["transitions"] for t in avant["taches"]])
