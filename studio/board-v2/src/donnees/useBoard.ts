@@ -12,6 +12,8 @@ export interface Notifications {
   /** écriture annulée : l'élément a changé ailleurs, l'écran montre maintenant la version du serveur */
   conflit(ids: string[]): void;
   erreur(message: string): void;
+  /** Les vues qui chargent déjà leur propre activité peuvent se limiter au flux en direct. */
+  chargerHistorique?: boolean;
   /** événement reçu du flux (toasts) */
   evenement?(e: Evenement): void;
 }
@@ -81,7 +83,9 @@ export function useBoard(source: Source, notifications: Notifications, preparer?
           fluxLance = true;
           flux.demarrer(etat.curseur ?? 0);
           // l'activité récente du Board, lue une fois : le flux ne rejoue plus l'historique
-          source.historique(200).then((l) => setEvenements((deja) => fusionner(l, deja))).catch(() => undefined);
+          if (notif.current.chargerHistorique !== false) {
+            source.historique(200).then((l) => setEvenements((deja) => fusionner(l, deja))).catch(() => undefined);
+          }
         }
       },
     });

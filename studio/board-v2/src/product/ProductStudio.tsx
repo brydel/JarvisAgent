@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, RefreshCw, X } from "lucide-react";
-import type { Source, Inspection } from "../api";
+import type { Source } from "../api";
 import type { ObjetBoard, StyleLien } from "../types";
 import { Avatar } from "../components/Avatar";
 import { MENTION_DEMO, duree, extension, taille } from "../lib/format";
@@ -8,8 +8,6 @@ import { DialogueMission, type DemandeMission } from "../components/DialogueMiss
 import { ProductNav } from "./ProductNav";
 import { useStudioNavigation } from "./routing";
 import { chargerProduit, dateCourte, requete, verifierAgent, type Agent, type Candidate, type Catalogue, type ProductData, type Verification } from "./api";
-import { PreuveMission } from "../fichiers/PreuveMission";
-import "../fichiers/journal-memoire.css";
 import "../styles/product.css";
 
 const ETATS: Record<string, string> = { OPEN: "En cours", SUCCEEDED: "Terminée", FAILED: "À examiner", CANCELLED: "Annulée",
@@ -57,14 +55,13 @@ export function ProductStudio({ source }: { source: Source }) {
     aller("board", { carte: id });
   };
   return <div className="product-app">
-    <ProductNav source={source} recherche={search} setRecherche={["agents", "missions", "fichiers", "connaissances"].includes(vue) ? setSearch : undefined} />
+    <ProductNav source={source} recherche={search} setRecherche={["agents", "fichiers", "connaissances"].includes(vue) ? setSearch : undefined} />
     <main className="product-main" id="contenu-produit">
       {error && <div className="p-error" role="alert"><span>{error}</span><button className="p-button p-quiet" onClick={refresh}><RefreshCw size={16} strokeWidth={1.5}/>Réessayer</button></div>}
       {!data && !error && <div className="p-loading" role="status">Chargement</div>}
       {data && <>
         {vue === "accueil" && <Accueil data={data} demo={source.demo} composer={composer} />}
         {vue === "agents" && <Atelier catalogue={data.catalogue} demo={source.demo} recherche={search} refresh={refresh} notifier={setNotice} />}
-        {vue === "missions" && <Missions source={source} objets={data.board.objets} recherche={search} composer={composer}/>}
         {(vue === "fichiers" || vue === "connaissances") && <Bibliotheque objets={data.board.objets} recherche={search} connaissances={vue === "connaissances"}/>}
         {vue === "configuration" && <Configuration catalogue={data.catalogue} demo={source.demo}/>}
         {vue === "analytique" && <Activite catalogue={data.catalogue} demo={source.demo} composer={composer}/>}
@@ -303,40 +300,6 @@ function CandidateReview({ candidat, demo, fermer, refresh, notifier }: { candid
     {detail?.candidat.statut === "proposee" && <><label className="p-consent"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)}/>J'ai relu le changement et j'autorise un essai sur une partie des prochaines tâches.</label><button className="p-button p-primary" disabled={!consent || busy} onClick={() => decide("essayer")}>Autoriser l'essai limité</button></>}
     {detail && ["proposee", "canari"].includes(detail.candidat.statut) && <button className="p-button p-quiet" disabled={busy} onClick={() => decide("retirer")}>Retirer le candidat</button>}
   </dialog>;
-}
-
-function Missions({ source, objets, recherche, composer }: { source: Source; objets: ObjetBoard[]; recherche: string; composer: () => void }) {
-  const [inspection, setInspection] = useState<Inspection | null>(null); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
-  const parametres = new URLSearchParams(location.search);
-  const missionDemandee = parametres.get("mission");
-  const sequence = Number(parametres.get("evenement"));
-  const ciblePreuve = missionDemandee && Number.isSafeInteger(sequence) && sequence > 0
-    ? { sequence, etape: parametres.get("etape") || undefined, tentative: parametres.get("tentative") || undefined } : undefined;
-  useEffect(() => {
-    if (!missionDemandee) return;
-    const controle = new AbortController();
-    setBusy(true); setError(""); setInspection(null);
-    void source.inspection(missionDemandee, controle.signal)
-      .then((detail) => { if (!controle.signal.aborted) setInspection(detail); })
-      .catch((e: unknown) => { if (!controle.signal.aborted) setError(message(e)); })
-      .finally(() => { if (!controle.signal.aborted) setBusy(false); });
-    return () => controle.abort();
-  }, [source, missionDemandee]);
-  // une ligne par mission : la carte Mission et sa carte Équipe portent la même mission
-  const vues = new Set<string>();
-  const missions = [...objets].sort((a, b) => Number(b.type === "mission") - Number(a.type === "mission")).filter(o => o.mission && !vues.has(o.mission.id) && Boolean(vues.add(o.mission.id)))
-    .filter(o => `${o.mission!.objectif} ${o.mission!.statut}`.toLowerCase().includes(recherche.toLowerCase()));
-  const inspect = async (id: string) => { setBusy(true); setError(""); try { setInspection(await source.inspection(id)); } catch (e) { setError(message(e)); } finally { setBusy(false); } };
-  const origine = inspection ? [...new Set([inspection.demandeur, inspection.source].filter(Boolean))].join(" · ") : "";
-  return <section className="p-page"><div className="p-page-heading"><div><h1>Missions</h1><p>Les missions reliées à ton Board. Chaque statut vient du moteur d'exécution.</p></div><button className="p-button p-primary" onClick={() => composer()}>Cadrer une mission</button></div>
-    <div className={`p-mission-layout${missions.length ? "" : " sans-detail"}`}><div className="p-mission-list">{missions.map(o => <button key={o.id} className={`p-mission-row ${inspection?.id === o.mission!.id ? "selected" : ""}`} disabled={busy} onClick={() => inspect(o.mission!.id)}>
-      <span className="p-mission-summary"><strong>{o.mission!.objectif}</strong><small className="tab-num">{o.mission!.faites} / {o.mission!.total} tâches terminées<span aria-hidden>·</span><span>{dateCourte(o.mission!.cree)}</span></small></span>
-      <Statut etat={o.mission!.statut}/></button>)}
-      {!missions.length && <EtatVide titre="Aucune mission" texte="Rassemble quelques ressources sur le Board, puis prépare un premier objectif" action={recherche ? undefined : ["Cadrer une mission", () => composer()]}/>}</div>
-      {(missions.length > 0 || inspection || busy || error) && <article className="p-mission-inspector" aria-label={inspection?.objectif}><h2>Détail de la mission</h2>{error && <p role="alert">{error}</p>}{busy ? <p>Chargement</p> : inspection ? <><h3>{inspection.objectif}</h3>{ciblePreuve && inspection.id === missionDemandee && <PreuveMission detail={inspection} cible={ciblePreuve}/>}
-        <p className="credit">{origine && <>{origine}<span aria-hidden>·</span></>}<span>{dateCourte(inspection.cree)}</span></p>
-        {inspection.taches.map(t => <div key={t.id} className="p-task"><p>{t.libelle || t.type}</p><Statut etat={t.statut}/><small>{t.raison || `Niveau ${t.niveau}`}</small></div>)}{inspection.artefacts.map(a => <details key={a.id}><summary>{a.factice ? "Résultat factice" : "Résultat"} · {a.fournisseur}</summary><pre>{a.contenu}</pre></details>)}</> : <p>Sélectionne une mission pour retrouver ses étapes, ses interruptions et ses résultats vérifiés</p>}</article>}</div>
-  </section>;
 }
 
 const TYPES_FICHIER: Record<string, string> = { image: "Image", capture: "Capture", audio: "Audio", video: "Vidéo", pdf: "PDF", document: "Document", note: "Note", texte: "Texte", lien: "Lien" };

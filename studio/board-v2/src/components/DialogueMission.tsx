@@ -4,6 +4,7 @@ import {
   ListChecks, Loader, Orbit, Pencil, ShieldCheck, SlidersHorizontal, X,
 } from "lucide-react";
 import { composerContexte, type SourceBrief } from "../board/brief";
+import { EquipeMission } from "../commandement/EquipeMission";
 import { ChoixSource } from "./ChoixSource";
 import type { ObjetBoard, Priorite } from "../types";
 import "../styles/dialogue-mission.css";
@@ -14,6 +15,7 @@ export interface DemandeMission {
   fournisseur: "auto" | "claude" | "codex";
   priorite: Exclude<Priorite, "">;
   sources?: Pick<SourceBrief, "id" | "version">[];
+  equipe?: string[];
   operation_id: string;
 }
 
@@ -23,6 +25,7 @@ interface Props {
   contexteInitial?: string;
   selection?: SourceBrief[];
   objets?: ObjetBoard[];
+  maxEquipe?: number;
   demo: boolean;
   fermer: () => void;
   lancer: (d: DemandeMission) => Promise<void>;
@@ -64,7 +67,7 @@ function Extrait({ source, modifier, retirer }: {
 }
 
 /** La sélection est figée à l'ouverture. Aucune modification du brief ne réécrit les cartes sources. */
-export function DialogueMission({ ouvert, initialObjectif, contexteInitial, selection, objets = [], demo, fermer, lancer }: Props) {
+export function DialogueMission({ ouvert, initialObjectif, contexteInitial, selection, objets = [], maxEquipe, demo, fermer, lancer }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const champ = useRef<HTMLTextAreaElement>(null);
   const resume = useRef<HTMLPreElement>(null);
@@ -74,12 +77,15 @@ export function DialogueMission({ ouvert, initialObjectif, contexteInitial, sele
   const [objectif, setObjectif] = useState("");
   const [contexte, setContexte] = useState("");
   const [sources, modifier] = useState<SourceBrief[]>([]);
+  const [equipe, setEquipe] = useState<string[]>(["recherche"]);
   const [fournisseur, setFournisseur] = useState<DemandeMission["fournisseur"]>("auto");
   const [priorite, setPriorite] = useState<DemandeMission["priorite"]>("P1");
   const [apercu, voir] = useState(false);
   const [envoi, setEnvoi] = useState(false);
   const [erreur, setErreur] = useState("");
   const avecSelection = Boolean(selection?.length);
+  const maximum = maxEquipe === undefined ? undefined :
+    Number.isFinite(maxEquipe) ? Math.max(0, Math.min(4, Math.floor(maxEquipe))) : 0;
   useLayoutEffect(() => {
     const d = ref.current!;
     if (!ouvert) {
@@ -90,6 +96,7 @@ export function DialogueMission({ ouvert, initialObjectif, contexteInitial, sele
     setContexte(contexteInitial ?? "");
     setPriorite("P1");
     setFournisseur("auto");
+    setEquipe(["recherche"]);
     modifier(selection ?? []);
     setErreur("");
     voir(false);
@@ -105,12 +112,14 @@ export function DialogueMission({ ouvert, initialObjectif, contexteInitial, sele
 
   const texte = composerContexte(contexte, sources);
   const tropLong = texte.length > MAX_CONTEXTE;
-  const valide = objectif.trim().length > 0 && objectif.length <= 500 && !tropLong;
+  const equipeValide = maximum === undefined || (equipe.length > 0 && equipe.length <= maximum);
+  const valide = objectif.trim().length > 0 && objectif.length <= 500 && !tropLong && equipeValide;
   const soumettre = async () => {
     if (!valide || verrou.current) return;
     const demande = {
       objectif: objectif.trim(), contexte: texte, fournisseur, priorite,
       sources: sources.map(({ id, version }) => ({ id, version })),
+      ...(maximum !== undefined && { equipe }),
     };
     // Réessayer après une coupure ne doit jamais lancer deux missions identiques.
     const contenu = JSON.stringify(demande);
@@ -143,7 +152,7 @@ export function DialogueMission({ ouvert, initialObjectif, contexteInitial, sele
     {ouvert && <form onSubmit={e => { e.preventDefault(); void soumettre(); }}>
       <header className="brief-entete">
         <span className="brief-signe"><Orbit size={24} aria-hidden/></span>
-        <h2 id={id + "-titre"}>{avecSelection ? "Préparer une mission" : "Lancer une mission"}</h2>
+        <h2 id={id + "-titre"}>{maximum !== undefined ? "Nouvelle mission" : avecSelection ? "Préparer une mission" : "Lancer une mission"}</h2>
         {demo && <span className="brief-demo">Démo</span>}
         <button type="button" className="brief-icone" aria-label="Fermer" disabled={envoi} onClick={fermer}><X size={20}/></button>
       </header>
@@ -159,12 +168,13 @@ export function DialogueMission({ ouvert, initialObjectif, contexteInitial, sele
                 setObjectif(texte); champ.current?.focus(); champ.current?.select();
               }}><Icone size={14} aria-hidden/>{nom}</button>)}
             </div>}
+            {maximum !== undefined && <EquipeMission maximum={maximum} selection={maximum === 0 ? [] : equipe} modifier={setEquipe}/>}
             <label>Contexte <span>Facultatif</span>
-              <textarea name="contexte" rows={4} maxLength={MAX_CONTEXTE} autoComplete="off"
+              <textarea name="contexte" rows={maximum !== undefined ? 2 : 4} maxLength={MAX_CONTEXTE} autoComplete="off"
                 placeholder="Précise le public, le format ou les contraintes à respecter…"
                 value={contexte} onChange={e => setContexte(e.target.value)}/>
             </label>
-            <details className="brief-options" open={!avecSelection}>
+            <details className="brief-options" open={!avecSelection && maximum === undefined}>
               <summary><SlidersHorizontal size={16} aria-hidden/>Réglages
                 <span>{FOURNISSEURS.find(([cle]) => cle === fournisseur)?.[1]} · {priorite}</span><ChevronDown size={15} aria-hidden/>
               </summary>

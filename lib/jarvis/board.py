@@ -29,8 +29,8 @@ import time
 import unicodedata
 from pathlib import Path
 
-from . import board_relations, board_relectures, board_tableau, config, missions, outbox
-from .missions import (MissionError, PRIORITES, TENANT_LOCAL, _connecter, _curseur, _evenement, _id,
+from . import board_relations, board_relectures, board_tableau, config, missions, outbox, specifications
+from .missions import (MissionError, PRIORITES, TENANT_LOCAL, _connecter, _curseur, _evenement, _id, backend,
                        board_ajouter, reference_travail, transaction)
 
 ESPACE_MAX = 80
@@ -526,6 +526,33 @@ def _verifier_sources(c, tenant_id: str, espace: str, versions: dict[str, int]) 
         raise MissionError("conflit", "Une carte source a changé. Vérifiez le contexte avant de relancer.")
 
 
+def _analyses_documentaires(demande: dict, document: str, fournisseur: str) -> list[dict]:
+    """Un travail par rôle choisi. Aucun profil de code, mandat ou outil ne vient de la requête."""
+    travaux = [{"document": document}]
+    if "equipe" in demande:
+        if set(demande) - {"objectif", "contexte", "espace", "fournisseur", "priorite", "sources",
+                           "operation_id", "x", "y", "equipe"}:
+            raise MissionError("board", "Paramètre inconnu pour une mission en équipe.")
+        equipe = demande["equipe"]
+        if not isinstance(equipe, list) or not 1 <= len(equipe) <= 4:
+            raise MissionError("board", "Choisissez entre un et quatre rôles documentaires.")
+        if any(not isinstance(role, str) or role not in specifications.ROLES_EQUIPE for role in equipe):
+            raise MissionError("board", "Rôle documentaire inconnu.")
+        if len(set(equipe)) != len(equipe):
+            raise MissionError("board", "Chaque rôle ne peut être choisi qu'une fois.")
+        try:
+            plafond = config.settings()["general"]["max_agents"]
+        except (KeyError, TypeError, ValueError, OSError) as exc:
+            raise MissionError("board", "Impossible de vérifier la limite d'agents du poste.") from exc
+        if type(plafond) is not int or not 0 <= plafond <= 64:
+            raise MissionError("board", "La limite d'agents du poste est invalide.")
+        if len(equipe) > plafond:
+            raise MissionError("board", f"Le plafond d’agents du poste est fixé à {plafond}.")
+        travaux = [{"document": document, "role_documentaire": role} for role in equipe]
+    return [missions._valider_spec({"type": "analyse_document", "niveau": "L1", "capacites": ["analyse"],
+                                    "fournisseur": fournisseur, "travail": travail}) for travail in travaux]
+
+
 def creer_mission(tenant_id: str, demande: dict) -> dict:
     """Crée le cadrage L1, sa carte et ses liens dans une seule transaction du Studio."""
     objectif, contexte = demande.get("objectif"), demande.get("contexte", "")
@@ -554,14 +581,14 @@ def creer_mission(tenant_id: str, demande: dict) -> dict:
     # Le contexte prévisualisé est transmis tel quel. Les sources attestent la provenance, sans accorder d'outil.
     objectif = objectif.strip()
     document = f"Objectif : {objectif}\n\n{contexte}" if contexte else objectif
-    spec = missions._valider_spec({"type": "analyse_document", "niveau": "L1", "capacites": ["analyse"],
-                                   "fournisseur": fournisseur, "travail": {"document": document}})
     meta = json.dumps({"description": contexte[:400]} if contexte else {}, ensure_ascii=False)
     now = time.time()
     with transaction(tenant_id) as c:
         def appliquer():
+            # Un reçu déjà enregistré reste rejouable si la limite d'agents change ensuite.
+            specs = _analyses_documentaires(demande, document, fournisseur)
             _verifier_sources(c, tenant_id, espace, versions)
-            mi = missions._creer_mission(c, tenant_id, objectif, [spec], source="studio", demandeur="studio:humain",
+            mi = missions._creer_mission(c, tenant_id, objectif, specs, source="studio", demandeur="studio:humain",
                                          cle_idempotence=None, now=now)
             oid = missions._inserer_objet(c, tenant_id, espace, "mission", "", auteur="studio", x=x, y=y,
                                           largeur=452, hauteur=362, priorite=priorite, meta_txt=meta,
@@ -608,9 +635,19 @@ def _resumes_missions(c, tenant_id: str, choix: str, params: tuple) -> tuple[dic
     artefacts: dict[str, list] = {}
     if not missions:
         return missions, artefacts
-    for t in c.execute("SELECT id, mission_id, type, niveau, statut, fournisseur_choisi, fournisseur, essais, raison FROM taches "
-                       f"WHERE tenant_id=? AND mission_id IN ({choix}) ORDER BY cree, id", (tenant_id, *params)):
+    # Le résumé ne charge pas les documents. Le rôle est une propriété du travail, jamais un extrait du texte.
+    role_sql = ("CAST(travail AS json) ->> 'role_documentaire'" if backend().nom == "postgres"
+                else "json_extract(travail, '$.role_documentaire')")
+    roles = {}
+    for t in c.execute("SELECT id, mission_id, type, niveau, statut, fournisseur_choisi, fournisseur, essais, raison, "
+                       f"CASE WHEN type='analyse_document' AND travail LIKE ? THEN {role_sql} END AS equipe FROM taches "
+                       f"WHERE tenant_id=? AND mission_id IN ({choix}) ORDER BY cree, id",
+                       ('%"role_documentaire"%', tenant_id, *params)):
         d = dict(t)
+        role = d.pop("equipe")
+        if role in specifications.ROLES_EQUIPE:
+            roles[d["id"]] = role
+            d["libelle"] = specifications.ROLES_EQUIPE[role]
         m = missions.get(d.pop("mission_id"))
         if m is not None:
             m["taches"].append(d)
@@ -622,6 +659,8 @@ def _resumes_missions(c, tenant_id: str, choix: str, params: tuple) -> tuple[dic
         d = dict(a)
         m = missions.get(d.pop("mission_id"))
         if m is not None:
+            if d["tache_id"] in roles:
+                d["role"] = roles[d["tache_id"]]
             d["outils"] = []
             m["agents"].append(d)
     for r in c.execute("SELECT t.mission_id AS mission_id, COUNT(*) AS n FROM approbations a JOIN taches t ON t.id=a.tache_id "

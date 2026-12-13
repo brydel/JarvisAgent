@@ -26,8 +26,8 @@ const missionDemo: MissionResume = {
   taches: [
     { id: "TA-demo1", type: "recherche", libelle: "Audit de l'accueil actuel", niveau: "L1", statut: "SUCCEEDED", fournisseur_choisi: "claude", fournisseur: "auto", essais: 1, raison: "" },
     { id: "TA-demo2", type: "design", libelle: "Maquette du nouvel accueil", niveau: "L1", statut: "SUCCEEDED", fournisseur_choisi: "claude", fournisseur: "auto", essais: 1, raison: "" },
-    { id: "TA-demo3", type: "developpement", libelle: "Intégration React", niveau: "L2", statut: "RUNNING", fournisseur_choisi: "codex", fournisseur: "auto", essais: 1, raison: "" },
-    { id: "TA-demo4", type: "tests", libelle: "Tests Playwright et PR", niveau: "L2", statut: "QUEUED", fournisseur_choisi: null, fournisseur: "auto", essais: 0, raison: "" },
+    { id: "TA-demo3", type: "developpement", libelle: "Intégration React", niveau: "L2", statut: "RUNNING", fournisseur_choisi: "codex", fournisseur: "auto", essais: 2, raison: "" },
+    { id: "TA-demo4", type: "tests", libelle: "Tests Playwright et PR", niveau: "L2", statut: "WAITING_APPROVAL", fournisseur_choisi: null, fournisseur: "auto", essais: 0, raison: "" },
   ],
   faites: 2,
   total: 4,
@@ -102,32 +102,36 @@ export function fixtureDemo(): EtatBoard {
   return { espace: "accueil", objets, liens };
 }
 
-// Une seule demande fictive alimente la cloche, la carte et le détail.
-const maquette = missionDemo.taches[1]!;
+// La maquette est déjà terminée. La demande de la cloche concerne la prochaine étape.
+const verification = missionDemo.taches[3]!;
 export const approbationDemo: Approbation = {
-  id: "AP-demo1", mission_id: missionDemo.id, tache_id: maquette.id, type: maquette.type, niveau: maquette.niveau,
-  demandeur: "Designer (démo)", travail: maquette.libelle ?? maquette.type, cree: MAINTENANT - 7200,
+  id: "AP-demo1", mission_id: missionDemo.id, tache_id: verification.id, type: verification.type, niveau: verification.niveau,
+  demandeur: "Designer (démo)", travail: verification.libelle ?? verification.type, cree: MAINTENANT - 7200,
 };
 
-export function inspectionDemo(missionId: string, decision?: boolean): Inspection {
+export function inspectionDemo(): Inspection {
   const m = missionDemo;
   return {
-    id: missionId, objectif: m.objectif, statut: m.statut, source: "démo", demandeur: "démo", cree: T0,
+    id: m.id, objectif: m.objectif, statut: m.statut, source: "démo", demandeur: "démo", cree: T0,
     description: "Remplacer l'accueil par un aperçu du Board, puis ouvrir une PR avec ses tests Playwright.",
     tags: ["Accueil", "PR"],
     taches: m.taches.map(t => ({
-      ...t, essais_max: 3, tentatives: t.id === "TA-demo3" ? tentativesJournalDemo : [],
-      approbations: t.id === approbationDemo.tache_id && missionId === approbationDemo.mission_id ? [{
-        id: approbationDemo.id, statut: decision === undefined ? "en_attente" : decision ? "approuvee" : "refusee",
-        demandeur: approbationDemo.demandeur, decide_par: decision === undefined ? null : "Démo", cree: approbationDemo.cree,
+      ...t, essais_max: 3, tentatives: t.id === "TA-demo3" ? structuredClone(tentativesJournalDemo) : [],
+      approbations: t.id === approbationDemo.tache_id ? [{
+        id: approbationDemo.id, statut: "en_attente",
+        demandeur: approbationDemo.demandeur, decide_par: null, cree: approbationDemo.cree,
       }] : [],
     })),
-    artefacts: [],
+    artefacts: [{
+      id: "AR-demo-maquette", tache_id: "TA-demo2", fournisseur: "factice", factice: 1, revue: "acceptee",
+      contenu: "**Maquette d’accueil · Exemple simulé**\n\nAfficher d’abord le projet en cours, puis les missions à reprendre. " +
+        "Chaque mission indique sa progression et la prochaine décision attendue.\n\nÀ vérifier sur mobile et dans les deux thèmes.",
+    }],
     chronologie: [
-      ...chronologieJournalDemo,
-      { seq: 3, type: "demo", ts: Date.now() / 1000 - 720, tache_id: null, donnees: { texte: "Designer a ajouté une image", agent: "AT-demo-designer" } },
-      { seq: 2, type: "demo", ts: Date.now() / 1000 - 3600, tache_id: null, donnees: { texte: "Analyste a terminé « Audit de l'accueil actuel »", agent: "AT-demo-analyste" } },
-      { seq: 1, type: "demo", ts: Date.now() / 1000 - 7200, tache_id: null, donnees: { texte: "Mission créée", agent: "" } },
+      { seq: 1, type: "mission_creee", ts: T0, tache_id: null, donnees: { factice: true } },
+      { seq: 2, type: "demo", ts: T0 + 900, tache_id: "TA-demo1", donnees: { texte: "Analyste a terminé « Audit de l'accueil actuel »", agent: "AT-demo-analyste", factice: true } },
+      { seq: 3, type: "artefact", ts: T0 + 1800, tache_id: "TA-demo2", donnees: { artefact_id: "AR-demo-maquette", factice: true } },
+      ...structuredClone(chronologieJournalDemo).sort((a, b) => a.seq - b.seq),
     ],
   };
 }
