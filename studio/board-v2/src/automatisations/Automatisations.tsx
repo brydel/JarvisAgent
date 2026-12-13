@@ -6,16 +6,23 @@ import { LIBELLE_TYPE } from "../lib/format";
 import { sourceEligible } from "../relations/aiguillage";
 import type { ObjetBoard } from "../types";
 import { Parcours } from "./Parcours";
+import { Accord } from "./Accord";
+import { Orchestre } from "./Orchestre";
+import { orchestrer } from "./strategie";
+import { Schema } from "./Schema";
+import { calculer } from "./ordonnancement";
 import { Reglages } from "./Reglages";
 import { Suivi } from "./Suivi";
 import type { Automatisation, DemandeAuto, EtatAutomatisations, ExecutionAuto, PlanAuto } from "./types";
 import "../relations/connexions.css";
 import "./automatisations.css";
+import "./orchestre.css";
 
 interface Props {
   source: Source;
   objets: ObjetBoard[];
   initiale?: string;
+  orchestre?: boolean;
   execution?: string;
   fermer(): void;
 }
@@ -30,15 +37,16 @@ function titre(o: ObjetBoard) {
 const ouverte = (e: ExecutionAuto) => ["validation", "en_cours"].includes(e.statut);
 function editer(a: Automatisation | undefined, id: string): PlanAuto {
   if (!a) return { source_id: id, nom: "", declencheur: "manuel", mode: "toutes", conditions: [], roles: ["recherche"], active: true };
-  return { source_id: id, nom: a.nom, declencheur: a.declencheur, mode: a.mode, conditions: a.conditions, roles: a.roles, active: a.active };
+  return { source_id: id, nom: a.nom, declencheur: a.declencheur, mode: a.mode, conditions: a.conditions, roles: a.roles, active: a.active, orchestre: a.orchestre };
 }
 
-export function Automatisations({ source, objets, initiale, fermer, execution }: Props) {
+export function Automatisations({ source, objets, initiale, fermer, execution, orchestre }: Props) {
   const dialogue = useRef<HTMLDialogElement>(null);
   const [etat, poser] = useState<EtatAutomatisations>();
   const [erreur, alerter] = useState("");
   const [occupe, bloquer] = useState(false);
   const [activite, suivre] = useState(!!execution);
+  const [visuel, composer] = useState(!!orchestre);
   const [sourceId, selectionner] = useState(initiale);
   const [executionId, examiner] = useState(execution);
   const [brouillons, modifier] = useState(new Map<string, Brouillon>());
@@ -62,8 +70,8 @@ export function Automatisations({ source, objets, initiale, fermer, execution }:
     return { sources, titres };
   }, [objets]);
   const configurees = useMemo(() => new Set(etat?.automatisations.map(a => a.source_id)), [etat]);
-  const enCours = etat?.executions.some(e => e.statut === "en_cours") ?? false;
-  const attentes = etat?.executions.filter(e => e.statut === "validation").length ?? 0;
+  const enCours = etat?.executions.some(e => e.statut === "en_cours" || (e.statut === "validation" && e.orchestration?.continu)) ?? false;
+  const attentes = etat?.executions.filter(e => e.statut === "validation" && !e.orchestration?.continu).length ?? 0;
   const e = etat?.executions.find(item => item.id === executionId) ?? (!executionId ? etat?.executions.find(ouverte) ?? etat?.executions[0] : undefined);
   const id = sourceId ?? etat?.executions.find(ouverte)?.plan.source_id ?? etat?.automatisations[0]?.source_id
     ?? sources.find(o => !o.verrouille)?.id ?? sources[0]?.id ?? "";
@@ -71,9 +79,12 @@ export function Automatisations({ source, objets, initiale, fermer, execution }:
   const a = etat?.automatisations.find(item => item.source_id === id);
   const instance = etat?.executions.find(item => item.automatisation_id === a?.id && ouverte(item));
   const brouillon = brouillons.get(id);
-  const plan = brouillon?.plan ?? editer(a, id);
+  const brut = brouillon?.plan ?? editer(a, id);
+  const exemple = source.demo && a?.id === "AU-demo-lancement" && a.version === 1;
+  const propose = orchestrer(brut, !brouillon && (!a || !!exemple));
+  const plan = visuel ? propose : brut;
   const lectureSeule = !!instance || !carte || !!carte.verrouille;
-  const pret = !!a && !brouillon;
+  const pret = !!a && !brouillon && (!visuel || !!a.orchestre);
   const changer = (parametres: Partial<PlanAuto>) => {
     confirmer(false);
     const suivant = { ...plan, ...parametres };
@@ -122,7 +133,7 @@ export function Automatisations({ source, objets, initiale, fermer, execution }:
     const timer = window.setTimeout(() => temporiser(false), 650);
     return () => window.clearTimeout(timer);
   }, [pause]);
-  useLayoutEffect(() => { if (dialogue.current) dialogue.current.scrollTop = 0; }, [activite, e?.id, e?.version]);
+  useLayoutEffect(() => { if (dialogue.current) dialogue.current.scrollTop = 0; }, [activite, visuel, e?.id, e?.version]);
 
   function sortir() {
     if (ecriture.current) return;
@@ -156,7 +167,7 @@ export function Automatisations({ source, objets, initiale, fermer, execution }:
         examiner(nouvelle?.id);
         suivre(true);
         temporiser(true);
-      } else if (demande.action === "approuver") {
+      } else if (demande.action === "approuver" || demande.action === "approuver_vague") {
         // Le flux du Board signale la nouvelle mission et ses liens, même si elle finit immédiatement.
         temporiser(true);
       }
@@ -175,15 +186,17 @@ export function Automatisations({ source, objets, initiale, fermer, execution }:
     void envoyer(tentative.current);
   }
 
-  return <dialog ref={dialogue} aria-labelledby="ra-titre" className="cx-dialogue ra-dialogue"
+  const apercu = activite ? !!e?.orchestration : visuel;
+  return <dialog ref={dialogue} aria-labelledby="ra-titre" className="cx-dialogue ra-dialogue" data-orchestre={apercu}
     onCancel={ev => { ev.preventDefault(); if (abandon) confirmer(false); else sortir(); }}
     onKeyDown={ev => ev.stopPropagation()}>
     <header className="cx-entete ra-entete">
       <span><Workflow size={21} aria-hidden/></span>
-      <h2 id="ra-titre" tabIndex={-1}>Automatisations</h2>
+      <h2 id="ra-titre" tabIndex={-1}>{visuel && !activite ? "Chef d’orchestre" : "Automatisations"}</h2>
       {source.demo && <small>Démo</small>}
       <div className="ra-segments" role="group" aria-label="Affichage">
-        <button type="button" disabled={occupe} aria-pressed={!activite} onClick={() => onglet(false)}>Parcours</button>
+        <button type="button" disabled={occupe} aria-pressed={!activite && !visuel} onClick={() => { composer(false); onglet(false); }}>Parcours</button>
+        <button type="button" disabled={occupe} aria-pressed={!activite && visuel} onClick={() => { composer(true); onglet(false); }}>Orchestre</button>
         <button type="button" disabled={occupe} aria-pressed={activite} onClick={() => onglet(true)}>
           <History size={15}/>Activité{attentes > 0 && <b>{attentes}</b>}</button>
       </div>
@@ -191,12 +204,19 @@ export function Automatisations({ source, objets, initiale, fermer, execution }:
     </header>
     {!etat && !erreur && <p className="ra-vide" role="status">Lecture des automatisations…</p>}
     {etat && (activite ?
-      <Suivi source={source} executions={etat.executions} selection={e} choisir={examiner}/> :
+      <Suivi source={source} titres={titres} executions={etat.executions} selection={e} choisir={examiner}/> :
+      sources.length && visuel ? <Orchestre key={id} plan={propose} titre={titres.get(id) ?? id} changer={changer} lecture={lectureSeule || occupe}/> :
       sources.length ? <div className="ra-corps">
         <Reglages sources={sources} titres={titres} plan={plan} carte={carte} configurees={configurees}
           choisir={valeur => { selectionner(valeur); confirmer(false); alerter(""); }}
           changer={changer} occupe={occupe} lecture={lectureSeule}/>
-        <Parcours roles={plan.roles} modifier={lectureSeule || occupe ? undefined : roles => changer({ roles })}/>
+        {plan.orchestre ? <div className="ra-gauche">
+          <Schema plan={propose} source={titres.get(id) ?? id} calcul={calculer(plan.roles, plan.orchestre)}/>
+          <div className="ra-pastilles">
+            <button disabled={occupe} onClick={() => composer(true)}>Voir l’orchestre</button>
+            {!lectureSeule && <button disabled={occupe} onClick={() => changer({ orchestre: undefined })}>Revenir à une séquence</button>}
+          </div>
+        </div> : <Parcours roles={plan.roles} modifier={lectureSeule || occupe ? undefined : roles => changer({ roles })}/>}
       </div> : <div className="ra-vide"><Workflow size={26}/><strong>Ajoute une première carte</strong>
         <p>Une note, un texte, un lien, une mission ou une tâche peut servir de point de départ.</p></div>)}
     {erreur && <div className="cx-erreur" role="alert">{erreur} <button disabled={occupe} onClick={rafraichir}>Actualiser</button></div>}
@@ -206,12 +226,14 @@ export function Automatisations({ source, objets, initiale, fermer, execution }:
       {activite ? <>
         <button type="button" className="cx-retirer" disabled={occupe} onClick={rafraichir} title="Actualiser" aria-label="Actualiser l’activité">
           <RefreshCw size={16}/><span>Actualiser</span></button>
-        {e?.statut === "validation" ? <>
+        {e?.orchestration && (e.statut === "validation" || (e.statut === "en_cours" && e.orchestration.continu)) ?
+          <Accord key={e.id + "-" + e.version} execution={e} envoyer={envoyer} occupe={occupe} pause={pause}/> :
+        e?.statut === "validation" ? <>
           <button disabled={occupe || pause} onClick={() => void envoyer({ action: "refuser", id: e.id, version: e.version })}>Refuser</button>
           <button disabled={occupe || pause || !e.document || !!e.motif} className="cx-sauver"
             onClick={() => void envoyer({ action: "approuver", id: e.id, version: e.version })}><Check size={16}/>Approuver</button>
         </> : <button className="cx-sauver" disabled={occupe}
-          onClick={() => { if (e && titres.has(e.plan.source_id)) selectionner(e.plan.source_id); onglet(false); }}>Voir le parcours</button>}
+          onClick={() => { if (e && titres.has(e.plan.source_id)) selectionner(e.plan.source_id); composer(!!e?.orchestration); onglet(false); }}>Voir le parcours</button>}
       </> : etat && sources.length ? <>
         {instance ? <span>Une exécution est ouverte.</span> : carte?.verrouille ? <span>Carte verrouillée</span> :
           <button className="ra-actif" role="switch" aria-label="Activer l’automatisation" aria-checked={plan.active}

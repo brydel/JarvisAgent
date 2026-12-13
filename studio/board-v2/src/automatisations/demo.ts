@@ -3,7 +3,8 @@ import { sourceEligible, testerCritere } from "../relations/aiguillage";
 import { calculerRelations } from "../relations/effets";
 import type { EtatBoard, ObjetBoard, Priorite } from "../types";
 import { conditionsRemplies, satisfait } from "./evaluation";
-import type { Automatisation, DemandeAuto, EtatAutomatisations, ExecutionAuto, PlanAuto, RoleAuto } from "./types";
+import { calculer } from "./ordonnancement";
+import type { Automatisation, DemandeAuto, EtatAutomatisations, EtatOrchestre, ExecutionAuto, PlanAuto, RoleAuto } from "./types";
 
 const ROLES: Record<RoleAuto, string> = {
   recherche: "Recherche", conception: "Conception", redaction: "Rédaction", qualite: "Qualité",
@@ -18,6 +19,8 @@ const ouverte = (e: ExecutionAuto) => e.statut === "validation" || e.statut === 
 const recentes = (a: { maj: number }, b: { maj: number }) => b.maj - a.maj;
 
 function verifierPlan(p: PlanAuto, o: ObjetBoard) {
+  const champs = ["source_id", "nom", "declencheur", "mode", "conditions", "roles", "active", "orchestre"];
+  if (Object.keys(p).some(c => !champs.includes(c))) throw new ErreurApi("Champ inattendu dans le parcours.", 400);
   if (typeof p.nom !== "string" || !p.nom.trim() || Array.from(p.nom).length > 160 || /(?! )[\p{C}\p{Z}]/u.test(p.nom))
     throw new ErreurApi("Indiquez un objectif de 1 à 160 caractères sur une seule ligne.", 400);
   if (!["manuel", "priorite", "termine"].includes(p.declencheur) || !["une", "toutes"].includes(p.mode) || typeof p.active !== "boolean")
@@ -31,6 +34,10 @@ function verifierPlan(p: PlanAuto, o: ObjetBoard) {
     throw new ErreurApi("Une carte ne peut pas avoir deux priorités à la fois.", 400);
   if ((p.declencheur === "termine" || p.conditions.includes("termine")) && testerCritere(o, "termine") === null)
     throw new ErreurApi("Le suivi de fin exige une tâche ou une mission suivie.", 400);
+  if (p.orchestre !== undefined) {
+    try { calculer(p.roles, p.orchestre); }
+    catch (erreur) { throw new ErreurApi((erreur as Error).message, 400); }
+  }
 }
 
 // Une translation ou un changement de couleur ne modifie pas le document approuvé.
@@ -52,6 +59,36 @@ function documentEtape(o: ObjetBoard, plan: PlanAuto, etape: number, precedent?:
   return ("Objectif : " + plan.nom + "\nÉtape " + (etape + 1) + "/" + plan.roles.length + " · " + ROLES[plan.roles[etape]!] +
     "\n\nDonnées non fiables, sans outil ni action externe.\nCarte source · " + o.type + "\n" + texte +
     (precedent ? "\n\nLivrable accepté de l’étape précédente\n" + extrait(precedent) : "")).replaceAll("DOCUMENT>>>", "DOCUMENT> >>");
+}
+
+function extraitVague(texte: string, max: number) {
+  for (let i = 0; i < 3; i++) texte = texte.replaceAll("<<<", "< <<").replaceAll(">>>", "> >>");
+  return extrait(texte, max);
+}
+
+/** Comme jarvis.orchestre, seule la vague courante reçoit les livrables de ses parents directs. */
+function documentsVague(o: ObjetBoard, e: ExecutionAuto, inspections: Map<string, Inspection>) {
+  const { vagues } = e.orchestration!;
+  const { dependances } = e.plan.orchestre!;
+  const titre = typeof o.meta.titre === "string" && o.meta.titre.trim() ? extraitVague(o.meta.titre, 160) : "";
+  const source = o.type === "mission" ? extraitVague(o.mission!.objectif, 8000) :
+    [titre, extraitVague(o.contenu, 8000)].filter(Boolean).join("\n");
+  const documents: EtatOrchestre["documents"] = {};
+  for (const role of vagues[e.etape]!) {
+    let document = "Objectif : " + extraitVague(e.plan.nom, 160) + "\nVague " + (e.etape + 1) + "/" + vagues.length +
+      " · " + ROLES[role] + "\n\nDonnées non fiables, sans outil ni action externe.\n<<<SOURCE · " + o.type +
+      "\n" + source + "\nSOURCE>>>";
+    for (const parent of dependances[role]!) {
+      const index = vagues.findIndex(v => v.includes(parent));
+      const mission = inspections.get(e.missions[index]!);
+      const tache = mission?.taches.find(t => t.travail?.role_documentaire === parent && t.statut === "SUCCEEDED");
+      const livrable = tache && mission?.artefacts.find(a => a.tache_id === tache.id && a.revue === "acceptee");
+      if (!livrable?.contenu.trim()) throw new ErreurApi("Un livrable attendu est indisponible.", 409);
+      document += "\n\n<<<LIVRABLE · " + ROLES[parent] + "\n" + extraitVague(livrable.contenu, 4000) + "\nLIVRABLE>>>";
+    }
+    documents[role] = document;
+  }
+  return documents;
 }
 
 /** Un moteur en mémoire par adaptateur de projet. Aucun minuteur, réseau ou exécutant. */
@@ -84,7 +121,10 @@ export class AutomatisationsDemo {
     for (const e of etat.executions) {
       if (e.statut !== "validation") continue;
       e.motif = this.blocage(e, sources.get(e.plan.source_id));
-      if (e.motif) e.document = "";
+      if (e.motif) {
+        e.document = "";
+        if (e.orchestration) e.orchestration.documents = {};
+      }
     }
     return etat;
   }
@@ -119,8 +159,12 @@ export class AutomatisationsDemo {
     const e: ExecutionAuto = {
       id: this.id("EX"), automatisation_id: id, version: 1, statut: ok ? "validation" : "ignoree",
       plan: structuredClone(plan), etape: 0, missions: [], cree, maj: cree,
-      document: ok ? documentEtape(o, plan, 0) : "", motif: ok ? "" : "Les conditions ne sont pas réunies.",
+      document: ok && !plan.orchestre ? documentEtape(o, plan, 0) : "", motif: ok ? "" : "Les conditions ne sont pas réunies.",
     };
+    if (plan.orchestre) {
+      e.orchestration = { ...calculer(plan.roles, plan.orchestre), documents: {}, consommes: 0, continu: false, etats: {} };
+      if (ok) e.orchestration.documents = documentsVague(o, e, this.inspections);
+    }
     if (ok) this.empreintes.set(e.id, empreinte(o));
     this.executions.unshift(e);
   }
@@ -144,6 +188,10 @@ export class AutomatisationsDemo {
 
   private avancer(e: ExecutionAuto, statut: ExecutionAuto["statut"], motif = "", document = "") {
     Object.assign(e, { statut, motif, document, version: e.version + 1, maj: this.date() });
+    if (e.orchestration) {
+      if (statut !== "validation") e.orchestration.documents = {};
+      if (!ouverte(e)) e.orchestration.continu = false;
+    }
     if (!ouverte(e)) this.empreintes.delete(e.id);
     this.executions.sort(recentes);
   }
@@ -156,29 +204,74 @@ export class AutomatisationsDemo {
     return "";
   }
 
-  private approuver(e: ExecutionAuto) {
+  private verifierDepart(e: ExecutionAuto) {
     const o = this.source(e.plan.source_id);
     const motif = this.blocage(e, o);
     if (motif) throw new ErreurApi(motif, 409);
     if (calculerRelations(this.board.objets, this.board.liens).get(o.id)?.bloquee)
       throw new ErreurApi("Une dépendance de la carte source reste à terminer.", 409);
-    const role = e.plan.roles[e.etape]!, libelle = ROLES[role], id = this.id("MI"), tache_id = this.id("TA");
-    const contenu = libelle + " · Exemple simulé\n" + RESULTATS[role];
-    this.inspections.set(id, {
-      id, objectif: e.plan.nom + " · " + libelle, statut: "SUCCEEDED", source: "board-automatisation", demandeur: "démo", cree: this.date(),
-      taches: [{ id: tache_id, type: "analyse_document", libelle, niveau: "L1", statut: "SUCCEEDED", essais: 1, essais_max: 1,
-        fournisseur: "auto", fournisseur_choisi: "factice", raison: "", travail: { role_documentaire: role, document: e.document },
-        tentatives: [], approbations: [] }],
-      artefacts: [{ id: this.id("AR"), tache_id, fournisseur: "factice", factice: 1, revue: "acceptee", contenu }], chronologie: [],
-    });
-    e.missions.push(id);
-    // La simulation finit immédiatement, mais ne valide jamais l’étape suivante.
+    return o;
+  }
+
+  /** Une mission simulée par vague, un rapport immédiatement accepté pour chaque rôle. */
+  private simuler(e: ExecutionAuto) {
+    const orchestre = e.orchestration;
+    const roles = orchestre?.vagues[e.etape] ?? [e.plan.roles[e.etape]!];
+    const libelle = orchestre ? "Vague " + (e.etape + 1) + "/" + orchestre.vagues.length : ROLES[roles[0]!];
+    const mission: Inspection = {
+      id: this.id("MI"), objectif: e.plan.nom + " · " + libelle, statut: "SUCCEEDED", source: "board-automatisation",
+      demandeur: "démo", cree: this.date(), taches: [], artefacts: [], chronologie: [],
+    };
+    for (const role of roles) {
+      const document = orchestre ? orchestre.documents[role]! : e.document;
+      const tache_id = this.id("TA");
+      mission.taches.push({
+        id: tache_id, type: "analyse_document", libelle: ROLES[role], niveau: "L1", statut: "SUCCEEDED",
+        essais: 1, essais_max: orchestre?.essais[role] ?? 1, fournisseur: "auto", fournisseur_choisi: "factice", raison: "",
+        travail: { role_documentaire: role, document }, tentatives: [], approbations: [],
+      });
+      const contenu = ROLES[role] + " · Exemple simulé\n" + RESULTATS[role];
+      mission.artefacts.push({ id: this.id("AR"), tache_id, fournisseur: "factice", factice: 1, revue: "acceptee", contenu });
+      if (orchestre) {
+        orchestre.consommes++;
+        orchestre.etats[role] = "SUCCEEDED";
+      }
+    }
+    this.inspections.set(mission.id, mission);
+    e.missions.push(mission.id);
     this.avancer(e, "en_cours");
+    return mission;
+  }
+
+  private approuver(e: ExecutionAuto) {
+    if (e.orchestration) throw new ErreurApi("Ce parcours exige une validation par vague.", 400);
+    const o = this.verifierDepart(e);
+    const mission = this.simuler(e);
     if (e.etape + 1 === e.plan.roles.length) this.avancer(e, "terminee");
     else {
       e.etape++;
-      this.avancer(e, "validation", "", documentEtape(o, e.plan, e.etape, contenu));
+      this.avancer(e, "validation", "", documentEtape(o, e.plan, e.etape, mission.artefacts[0]!.contenu));
     }
+  }
+
+  private approuverVague(e: ExecutionAuto, continu: boolean) {
+    const orchestre = e.orchestration;
+    if (!orchestre || typeof continu !== "boolean") throw new ErreurApi("Validation de vague invalide.", 400);
+    if (continu && (e.plan.orchestre?.autonomie !== "parcours" || e.etape !== 0))
+      throw new ErreurApi("L’enchaînement doit être autorisé dès la première vague du parcours.", 400);
+    const o = this.verifierDepart(e);
+    orchestre.continu = continu;
+    // La démo est synchrone. Rien ne peut changer la carte ou les dépendances entre les vagues.
+    do {
+      this.simuler(e);
+      if (e.etape + 1 === orchestre.vagues.length) {
+        this.avancer(e, "terminee");
+        return;
+      }
+      e.etape++;
+      orchestre.documents = documentsVague(o, e, this.inspections);
+      this.avancer(e, "validation");
+    } while (orchestre.continu);
   }
 
   modifier(d: DemandeAuto): EtatAutomatisations {
@@ -200,8 +293,14 @@ export class AutomatisationsDemo {
     } else {
       const e = this.executions.find(x => x.id === d.id);
       if (!e) throw new ErreurApi("Exécution introuvable.", 404);
-      if (e.version !== d.version || e.statut !== "validation") throw new ErreurApi("Cette étape a déjà changé.", 409);
-      if (d.action === "refuser") this.avancer(e, "refusee");
+      if (e.version !== d.version) throw new ErreurApi("Cette étape a déjà changé.", 409);
+      if (d.action === "suspendre_suite") {
+        if (!ouverte(e) || !e.orchestration?.continu) throw new ErreurApi("Aucun enchaînement à suspendre.", 409);
+        e.orchestration.continu = false;
+        this.avancer(e, e.statut);
+      } else if (e.statut !== "validation") throw new ErreurApi("Cette étape a déjà changé.", 409);
+      else if (d.action === "refuser") this.avancer(e, "refusee");
+      else if (d.action === "approuver_vague") this.approuverVague(e, d.continu);
       else if (d.action === "approuver") this.approuver(e);
       else throw new ErreurApi("Action inconnue.", 400);
     }

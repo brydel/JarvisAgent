@@ -191,6 +191,7 @@ CREATE TABLE IF NOT EXISTS board_automatisations (
     conditions TEXT NOT NULL, roles TEXT NOT NULL, active INTEGER NOT NULL, version INTEGER NOT NULL,
     cree DOUBLE PRECISION NOT NULL, maj DOUBLE PRECISION NOT NULL,
     UNIQUE (tenant_id, espace, source_id), UNIQUE (tenant_id, espace, id));
+ALTER TABLE board_automatisations ADD COLUMN IF NOT EXISTS orchestre TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS board_automatisations_activite ON board_automatisations (tenant_id, espace, maj);
 CREATE TABLE IF NOT EXISTS board_executions (
     id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, espace TEXT NOT NULL, automatisation_id TEXT NOT NULL,

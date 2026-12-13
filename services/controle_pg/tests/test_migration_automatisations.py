@@ -11,12 +11,11 @@ import test_missions
 from jarvis import missions
 
 
-@unittest.skipUnless(pg.DISPONIBLE, pg.RAISON)
-class MigrationAutomatisationsTest(unittest.TestCase):
+ORCHESTRE = '{"dependances":{"qualite":[]},"parallele":1,"budget":2,"autonomie":"vague"}'
+
+
+class BaseSQLite(unittest.TestCase):
     def setUp(self):
-        self.base = f"jarvis_auto_{uuid4().hex[:12]}_test"
-        self.addCleanup(pg.admin.supprimer_base, self.base)
-        self.dsn = pg.admin.preparer(self.base)
         self.addCleanup(missions.utiliser, missions.backend())
         missions.utiliser(None)
         test_missions._reinitialiser()
@@ -25,7 +24,7 @@ class MigrationAutomatisationsTest(unittest.TestCase):
         self.source = missions.board_ajouter(self.org, "Atelier", "note", "Rapport", auteur="test",
                                              analyser=False)["objet_id"]
 
-    def importer(self):
+    def remplir(self, orchestre=""):
         with missions.transaction(self.org) as c:
             c.execute("INSERT INTO board_automatisations "
                       "(id, tenant_id, espace, source_id, nom, declencheur, mode, conditions, roles, "
@@ -36,6 +35,35 @@ class MigrationAutomatisationsTest(unittest.TestCase):
                       "(id, tenant_id, espace, automatisation_id, cle, statut, etape, version, instantane, "
                       "missions, cree, maj) VALUES ('e', ?, 'Atelier', 'a', 'unique', 'validation', "
                       "0, 1, '{}', '[]', 12, 12.5)", (self.org,))
+            if orchestre is None:  # version précédente, avec une validation en attente
+                c.execute("ALTER TABLE board_automatisations DROP COLUMN orchestre")
+                c.execute("UPDATE meta SET valeur='2' WHERE cle='schema_ajouts'")
+            elif orchestre:
+                c.execute("UPDATE board_automatisations SET orchestre=?", (orchestre,))
+
+
+class MigrationOrchestreSQLiteTest(BaseSQLite):
+    def test_reouverture_conserve_le_parcours_et_la_validation(self):
+        self.remplir(orchestre=None)
+        with missions.transaction(self.org) as c:
+            meta = dict(c.execute("SELECT cle, valeur FROM meta"))
+            self.assertEqual((meta["schema_version"], meta["schema_ajouts"]), ("4", str(missions.AJOUTS_VERSION)))
+            plan = c.execute("SELECT source_id, roles, version, orchestre FROM board_automatisations").fetchone()
+            self.assertEqual(tuple(plan), (self.source, '["qualite"]', 2, ""))
+            attente = c.execute("SELECT automatisation_id, statut, maj FROM board_executions").fetchone()
+            self.assertEqual(tuple(attente), ("a", "validation", 12.5))
+
+
+@unittest.skipUnless(pg.DISPONIBLE, pg.RAISON)
+class MigrationAutomatisationsTest(BaseSQLite):
+    def setUp(self):
+        super().setUp()
+        self.base = f"jarvis_auto_{uuid4().hex[:12]}_test"
+        self.addCleanup(pg.admin.supprimer_base, self.base)
+        self.dsn = pg.admin.preparer(self.base)
+
+    def importer(self, orchestre=""):
+        self.remplir(orchestre)
         bilan = pg.admin.migrer_depuis_sqlite(missions.chemin_base(), self.base)
         self.assertEqual((bilan["board_automatisations"], bilan["board_executions"]), (1, 1))
 
@@ -58,15 +86,27 @@ class MigrationAutomatisationsTest(unittest.TestCase):
         with pg.psycopg.connect(pg.admin.dsn_admin(self.base)) as c:
             c.execute("DROP TABLE board_executions, board_automatisations")
         pg.admin.preparer(self.base)
-        self.importer()
+        self.importer(ORCHESTRE)
         pg.admin.preparer(self.base)
         with pg.psycopg.connect(self.dsn) as c:
             c.execute("SELECT set_config('jarvis.tenant_id', %s, false)", (self.org,))
-            self.assertEqual(c.execute("SELECT source_id, roles, version FROM board_automatisations").fetchall(),
-                             [(self.source, '["qualite"]', 2)])
+            self.assertEqual(c.execute("SELECT source_id, roles, version, orchestre FROM board_automatisations").fetchall(),
+                             [(self.source, '["qualite"]', 2, ORCHESTRE)])
             self.assertEqual(c.execute("SELECT automatisation_id, statut, mission_id, maj "
                                        "FROM board_executions").fetchall(),
                              [("a", "validation", None, 12.5)])
+
+    def test_import_sqlite_et_mise_a_jour_postgresql_sans_colonne_orchestre(self):
+        self.importer(orchestre=None)
+        with pg.psycopg.connect(pg.admin.dsn_admin(self.base)) as c:
+            self.assertEqual(c.execute("SELECT orchestre FROM board_automatisations").fetchall(), [("",)])
+            c.execute("ALTER TABLE board_automatisations DROP COLUMN orchestre")
+        pg.admin.preparer(self.base)
+        with pg.psycopg.connect(self.dsn) as c:
+            c.execute("SELECT set_config('jarvis.tenant_id', %s, false)", (self.org,))
+            self.assertEqual(c.execute("SELECT a.roles, a.version, a.orchestre, e.statut FROM board_automatisations a "
+                                       "JOIN board_executions e ON e.automatisation_id=a.id").fetchall(),
+                             [('["qualite"]', 2, "", "validation")])
 
     def test_isolation_des_lectures_et_ecritures_sans_droit_de_suppression(self):
         autre = missions.creer_organisation("Autre")
@@ -89,6 +129,8 @@ class MigrationAutomatisationsTest(unittest.TestCase):
             c.execute("SELECT set_config('jarvis.tenant_id', %s, false)", (self.org,))
             with self.assertRaises(pg.psycopg.errors.UniqueViolation):
                 c.execute("INSERT INTO board_automatisations "
+                          "(id, tenant_id, espace, source_id, nom, declencheur, mode, conditions, "
+                          "roles, active, version, cree, maj) "
                           "SELECT 'doublon', tenant_id, espace, source_id, nom, declencheur, mode, conditions, "
                           "roles, active, version, cree, maj FROM board_automatisations")
             with self.assertRaises(pg.psycopg.errors.ForeignKeyViolation):

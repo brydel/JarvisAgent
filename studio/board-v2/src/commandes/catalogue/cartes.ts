@@ -1,7 +1,7 @@
 // Cartes intelligentes : chaque type de carte déclare ici ses actions contextuelles. Elles apparaissent dans la barre
 // flottante au-dessus de la sélection et dans le menu contextuel, et restent trouvables dans la palette.
 // Aucune de ces actions ne lance un agent ni un effet externe sans que le libellé le dise.
-import { GitFork, BookOpen, FileCheck2, FileWarning, ImageDown, Link2, ListTodo, Minimize2, PanelRight, ScanSearch, Spline, ThumbsUp, Trash2, Workflow } from "lucide-react";
+import { GitFork, BookOpen, FileCheck2, FileWarning, ImageDown, Link2, ListTodo, Minimize2, PanelRight, ScanSearch, Spline, ThumbsUp, Trash2, Waypoints, Workflow } from "lucide-react";
 import { cartesProches, estLivrable } from "../../cartes/etat";
 import { COULEURS, type NomCouleur } from "../../etat/ui";
 import { TAILLES } from "../../nodes/contexte";
@@ -109,6 +109,22 @@ const relations: Commande<ContexteBoard>[] = (Object.keys(NOMS_RELATION) as Styl
     const l = c.lien!;
     await c.b.modifierLien(l.id, { style });
     c.b.toast(`${NOMS_RELATION[style]} — ${phraseConcrete(style, nomCarte(c, l.source_id), nomCarte(c, l.cible_id))}`);
+  },
+}));
+
+const automatisations = [
+  { id: "carte.automatisations", libelle: "Automatisations", icone: Workflow, orchestre: false,
+    motsCles: "automatiser étapes déclencheur conditions agents validation" },
+  { id: "carte.orchestre", libelle: "Chef d’orchestre", icone: Waypoints, orchestre: true,
+    motsCles: "chef d'orchestre orchestration agents vagues parallèles dépendances budget autonomie" },
+].map(({ orchestre, ...commande }): Commande<ContexteBoard> => ({
+  ...commande, categorie: "Carte", niveau: "lecture", emplacements: ["menu"],
+  concerne: (c) => !c.lien && !!un(c) && sourceEligible(un(c)!),
+  disponible: (c) => !enLecture(c) && !c.lien,
+  raison: raisonLecture,
+  executer: (c) => {
+    const o = un(c);
+    c.b.ouvrirAutomatisations(o && sourceEligible(o) ? o.id : undefined, orchestre);
   },
 }));
 
@@ -246,15 +262,7 @@ export const commandesCartes: Commande<ContexteBoard>[] = [
       const o = un(c);
       c.b.ouvrirAiguillage(c.lien?.source_id ?? (o && sourceEligible(o) ? o.id : undefined), c.lien?.cible_id);
     } },
-  { id: "carte.automatisations", libelle: "Automatisations", icone: Workflow, categorie: "Carte", niveau: "lecture",
-    emplacements: ["menu"], motsCles: "automatiser étapes déclencheur conditions agents validation",
-    concerne: (c) => !c.lien && !!un(c) && sourceEligible(un(c)!),
-    disponible: (c) => !enLecture(c) && !c.lien,
-    raison: raisonLecture,
-    executer: (c) => {
-      const o = un(c);
-      c.b.ouvrirAutomatisations(o && sourceEligible(o) ? o.id : undefined);
-    } },
+  ...automatisations,
   ...relations,
   { id: "relation.supprimer", libelle: "Supprimer la relation", icone: Trash2, categorie: "Carte", niveau: "ecriture", emplacements: ["menu"],
     concerne: c => !!c.lien && !c.lien.regle,

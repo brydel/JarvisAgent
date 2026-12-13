@@ -30,7 +30,7 @@ export interface Entrees {
   historique: Historique;
   toast(texte: string, options?: OptionsToast): void;
   ouvrirAiguillage(sourceId?: string, cibleId?: string): void;
-  ouvrirAutomatisations(initiale?: string): void;
+  ouvrirAutomatisations(initiale?: string, orchestre?: boolean): void;
   ouvrirFiche(id: string): void;
   ouvrirMission(selection?: ObjetBoard[]): void;
   saisirLien(): void;
@@ -265,7 +265,7 @@ export function useServices(e: Entrees): ServicesBoard {
 
       toast: (texte, options) => E().toast(texte, options),
       ouvrirAiguillage: (sourceId, cibleId) => E().ouvrirAiguillage(sourceId, cibleId),
-      ouvrirAutomatisations: (initiale) => E().ouvrirAutomatisations(initiale),
+      ouvrirAutomatisations: (initiale, orchestre) => E().ouvrirAutomatisations(initiale, orchestre),
       ouvrirFiche: (id) => E().ouvrirFiche(id),
       ouvrirMission: (selection) => E().ouvrirMission(selection),
       saisirLien: () => E().saisirLien(),

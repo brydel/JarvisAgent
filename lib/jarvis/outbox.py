@@ -16,7 +16,7 @@ CONTEXTE = contextvars.ContextVar("jarvis_effet", default=None)
 BAIL_S = 60
 ESSAIS_MAX = 5
 SORTES_LOCALES = ("board.auto", "synchro.contextualisation", "synchro.livrable", "synchro.decision", "feed",
-                  "social.tour")
+                  "social.tour", "board.orchestre")
 
 SCHEMA_SQLITE = """
 CREATE TABLE IF NOT EXISTS effets_outbox (
@@ -118,6 +118,9 @@ def _prendre(tenant_id: str, now: float, sortes: tuple[str, ...] | None):
 def _executer(e: dict):
     from . import missions as mi
     d, tenant = e["donnees"], e["tenant_id"]
+    if e["sorte"] == "board.orchestre":
+        from . import automatisations
+        return automatisations.poursuivre(tenant, d)
     if e["sorte"] == "board.auto":
         try:
             return mi.decider_proposition(tenant, d["objet_id"], d["index"], "lancer", par="jarvis:auto",
