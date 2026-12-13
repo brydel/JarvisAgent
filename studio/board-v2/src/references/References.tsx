@@ -143,7 +143,7 @@ export default function ReferencesWorkspace({ source }: { source: Source }) {
   const vide = liste !== null && liste.total === 0;
   return (
     <div className="product-app">
-      <ProductNav />
+      <ProductNav source={source} chercherReference={ouverte ? undefined : () => champ.current?.focus()} />
       <main className="product-main" id="contenu-produit">
         {ouverte ? (
           <FicheReference key={ouverte.id} id={ouverte.id} sectionInitiale={ouverte.section} fragmentInitial={ouverte.fragment} observationInitiale={ouverte.observation} surObservation={(observation) => {

@@ -101,8 +101,8 @@
   --press-scale: 0.98;
 
   /* gabarit — Proportions de l'application : la coque remplit la fenêtre, le contenu des pages est plafonné. */
-  --topbar-h: 56px;
-  --subbar-h: 64px;
+  --topbar-h: 68px;
+  --subbar-h: 52px;
   --panel-w: 368px;
   --page-max: 1600px;
 }

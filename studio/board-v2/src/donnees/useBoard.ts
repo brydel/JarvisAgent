@@ -51,7 +51,6 @@ export function useBoard(source: Source, notifications: Notifications, preparer?
   const actif = useRef(true);
 
   const rafraichirApprobations = useCallback(() => {
-    if (source.demo) return;
     source.approbations().then((a) => actif.current && setApprobations(a)).catch(() => undefined);
   }, [source]);
   const rafraichirEspaces = useCallback(() => {

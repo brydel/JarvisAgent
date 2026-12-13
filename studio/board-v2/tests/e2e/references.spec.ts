@@ -18,7 +18,9 @@ test("réel : état vide, capture d'un site, états, recherche citée, fiche, po
   const erreurs: string[] = [];
   page.on("pageerror", (e) => erreurs.push(e.message));
   await ouvrir(page);
-  await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Références", exact: true }).click();
+  const barre = page.locator(".product-nav");
+  await barre.getByRole("button", { name: "Autres sections", exact: true }).click();
+  await barre.getByRole("button", { name: "Références", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Références" })).toBeVisible();
   await expect(page.getByText("Aucune référence dans la bibliothèque", { exact: true })).toBeVisible();
   await page.screenshot({ path: path.join(sorties, "vide.png") });

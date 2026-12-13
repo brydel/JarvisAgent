@@ -39,7 +39,7 @@ const lireSelection = () => {
 const lireJournal = () => new URLSearchParams(location.search).get("journal") === "1";
 
 export default function Fichiers({ source }: { source: Source }) {
-  const { aller } = useStudioNavigation();
+  const { aller, parametres } = useStudioNavigation();
   const [board, setBoard] = useState<EtatBoard | null>(null);
   const [espaces, setEspaces] = useState<EspaceBoard[]>([]);
   const [erreur, setErreur] = useState("");
@@ -127,14 +127,14 @@ export default function Fichiers({ source }: { source: Source }) {
     if ((board || erreur) && sourcePrete && !references.charge && !references.chargeReference && !global.charge && !global.chargeCible) setGraphePrepare(true);
   }, [board, erreur, references.charge, references.chargeReference, references.referenceChargee, references.erreur, global.charge, global.chargeCible]);
   useEffect(() => {
-    const retour = () => {
-      const selection = lireSelection();
-      rapprochement.current = selection;
-      setDemande(selection); setSessionChoisie(new URLSearchParams(location.search).get("session")); setJournalActif(lireJournal()); setFocus(null);
-    };
-    window.addEventListener("popstate", retour);
-    return () => window.removeEventListener("popstate", retour);
-  }, []);
+    // Même écran, autre session ou journal ouvert depuis la barre ou l’historique.
+    const selection = lireSelection();
+    rapprochement.current = selection;
+    setDemande(selection);
+    setSessionChoisie(parametres.get("session"));
+    setJournalActif(parametres.get("journal") === "1");
+    setFocus(null);
+  }, [parametres]);
   useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(""), 5000);
@@ -288,12 +288,7 @@ export default function Fichiers({ source }: { source: Source }) {
     } catch (e) { setErreur(message(e)); }
     finally { setEnvoi(false); }
   };
-  const changerEspace = (espace: string) => {
-    const u = new URL(location.href);
-    u.searchParams.set("espace", espace);
-    for (const cle of ["fichier", "ref", "observation", "sources", "session"]) u.searchParams.delete(cle);
-    location.assign(u);
-  };
+  const changerEspace = (espace: string) => aller("fichiers", { espace });
   const totalPages = Math.max(1, Math.ceil(fichiers.length / TAILLE_PAGE));
   const pageActive = Math.min(page, totalPages);
   const ignorer = !!projection && racines.length > projection.ids.length && !focus;
@@ -304,7 +299,7 @@ export default function Fichiers({ source }: { source: Source }) {
     nombreNotes ? `${nombreNotes} note${nombreNotes === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
 
   return <div className="product-app">
-    <ProductNav recherche={journalActif ? rechercheJournal : recherche} setRecherche={(q) => {
+    <ProductNav source={source} espaces={espaces} journal={journalActif} recherche={journalActif ? rechercheJournal : recherche} setRecherche={(q) => {
       if (journalActif) setRechercheJournal(q); else setRecherche(q);
       filtrer();
     }} />
@@ -321,6 +316,9 @@ export default function Fichiers({ source }: { source: Source }) {
               <select className="champ" aria-label="Projet d’importation" value={source.espace} onChange={(e) => changerEspace(e.target.value)}>
                 {Array.from(new Set([source.espace, ...espaces.map((x) => x.nom)])).map((nom) => <option key={nom} value={nom}>{nom === "accueil" ? "Accueil" : nom}</option>)}
               </select></label>}
+            {!journalActif && (source.demo || espaces.length <= 1) && <span className="rw-destination" title={source.espace}>
+              Import dans {source.espace === "accueil" ? "Accueil" : source.espace}
+            </span>}
             {!journalActif && <><input ref={fichier} type="file" hidden onChange={(e) => void importer(e)} accept="image/*,video/*,audio/*,.pdf,.md,.txt,.csv,.json,.srt,.vtt" />
             <button type="button" className="p-button p-primary" disabled={envoi} onClick={() => fichier.current?.click()}>
               <Plus size={17} />{envoi ? "Importation…" : "Importer un fichier"}</button></>}

@@ -1,7 +1,7 @@
 // Le Board : assemble la couche de données (src/donnees), le registre de commandes (src/commandes), le canevas
 // (src/board) et la coque (barres, panneau, dialogues). Les interactions vivent dans leurs modules ; ce fichier
 // ne fait que les brancher.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useReactFlow, type Edge, type Node } from "@xyflow/react";
 import type { Source } from "./api";
 import { Canevas } from "./board/Canevas";
@@ -16,6 +16,7 @@ import { ContexteCommandes, type AccesCommandes } from "./commandes/react";
 import { ActiviteDirecte } from "./components/ActiviteDirecte";
 import { CommunauteAgents } from "./components/CommunauteAgents";
 import { ConnexionsAgents } from "./components/ConnexionsAgents";
+import { DecisionsProjet, useDecisionsProjet } from "./product/DecisionsProjet";
 import { BarreAjout, BarreHaut, FILTRES, SaisieUrl, SousBarre, type Filtre } from "./components/Coque";
 import { DialogueMission, type DemandeMission } from "./components/DialogueMission";
 import { Panneau } from "./components/Panneau";
@@ -52,14 +53,8 @@ export function Board({ source, charge }: Props) {
   const presentation = useUi((e) => e.presentation !== null);
   const paletteOuverte = useUi((e) => e.palette);
 
-  // changer de projet = changer de Board : rechargement complet (flux, sélection et historique propres au Board)
-  const changerEspace = useCallback((nom: string) => {
-    const u = new URL(location.href);
-    for (const cle of ["carte", "filtre", "q", "priorite"]) u.searchParams.delete(cle);
-    if (nom === "accueil") u.searchParams.delete("espace");
-    else u.searchParams.set("espace", nom);
-    location.assign(u);
-  }, []);
+  // Les outils temporaires appartiennent à ce canevas. Les préférences restent communes.
+  useLayoutEffect(() => () => ui.quitterBoard(), []);
 
   const toast = useCallback((texte: string, opts: OptionsToast = {}) => {
     const id = Date.now() + Math.random();
@@ -110,6 +105,7 @@ export function Board({ source, charge }: Props) {
   });
   servicesRef.current = b;
 
+  const { decisions, demandes } = useDecisionsProjet(etat?.objets, approbations);
   const objetsSelectionnes = useMemo(
     () => selection.map((id) => etat?.objets.find((o) => o.id === id) ?? store.objet(id)).filter((o): o is ObjetBoard => Boolean(o)),
     [selection, etat, store]);
@@ -201,10 +197,11 @@ export function Board({ source, charge }: Props) {
     <ContexteCommandes.Provider value={acces}>
       <ContexteActions.Provider value={actions}>
         <div className={`app${source.demo ? "" : " avec-activite"}${zen ? " zen" : ""}${presentation ? " presentation" : ""}${objetsSelectionnes.length ? " a-selection" : ""}`}>
-          {!immersif && <BarreHaut recherche={recherche} setRecherche={setRecherche} notifications={approbations.length} />}
+          {!immersif && <BarreHaut source={source} espaces={espaces} recherche={recherche} setRecherche={setRecherche}
+            decisions={decisions.length > 0 && <DecisionsProjet decisions={decisions}
+              inspecter={id => { setFiltre("tous"); setPrio(""); setRecherche(""); b.allerA(id); }}/>}/>}
           {!immersif && (
-            <SousBarre projet={source.espace === "accueil" ? "Accueil" : source.espace} espaces={espaces} changerEspace={changerEspace}
-              demo={source.demo} compteurs={compteurs} filtre={filtre} setFiltre={setFiltre} priorite={prio} setPriorite={setPrio}
+            <SousBarre compteurs={compteurs} filtre={filtre} setFiltre={setFiltre} priorite={prio} setPriorite={setPrio}
               communaute={<><CommunauteAgents source={source}/><ConnexionsAgents source={source}/><RuntimeAgents source={source}/></>} />
           )}
           {!immersif && (
@@ -241,9 +238,16 @@ export function Board({ source, charge }: Props) {
               }} />
             </Canevas>
             {!immersif && (
-              <Panneau source={source} objet={selectionne} objets={etat?.objets ?? []} evenements={evenements} approbations={approbations} tick={tick}
+              <Panneau source={source} objet={selectionne} objets={etat?.objets ?? []} evenements={evenements} approbations={demandes} tick={tick}
                 priorite={actions.priorite} modifierMeta={(o, meta) => void b.modifier([{ id: o.id, champs: { meta } }], "Étiquettes")}
-                decider={async (id, accord) => { await source.decider(id, accord); rafraichirApprobations(); }}
+                decider={async (id, accord) => {
+                  await source.decider(id, accord);
+                  rafraichirApprobations();
+                  if (source.demo && selectionne?.mission_id) {
+                    // Aucun flux réseau en démo. Actualiser uniquement les cartes de cette mission.
+                    sync.demander(etat?.objets.filter(o => o.mission_id === selectionne.mission_id).map(o => o.id) ?? []);
+                  }
+                }}
                 contextualiser={actions.contextualiser}
                 reglages={reglages}
                 regler={async (v) => {
