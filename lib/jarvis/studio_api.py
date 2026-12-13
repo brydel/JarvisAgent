@@ -309,12 +309,16 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError
                 self._json(200, {**board.lire(org, board.nom_espace((q.get("espace") or ["accueil"])[0]),
                                               objets=ids, liens=liens), "reglages": missions.reglages_board(org)})
-            elif route in ("/api/v2/automatisations", "/api/v2/automatisations/registre", "/api/v2/automatisations/atelier"):
+            elif route in ("/api/v2/automatisations", "/api/v2/automatisations/registre",
+                           "/api/v2/automatisations/atelier", "/api/v2/automatisations/laboratoire"):
                 params = parse_qs(url.query, keep_blank_values=True)
                 if set(params) != {"espace"} or len(params["espace"]) != 1:
                     raise ValueError
                 espace = params["espace"][0]
-                if route.endswith("/atelier"):
+                if route.endswith("/laboratoire"):
+                    from . import laboratoire_resultats
+                    self._json(200, laboratoire_resultats.lire(org, espace))
+                elif route.endswith("/atelier"):
                     from . import atelier
                     self._json(200, atelier.lire(org, espace))
                 elif route.endswith("/registre"):
@@ -745,6 +749,13 @@ class Handler(BaseHTTPRequestHandler):
                 self._erreur(400, "« action » : demander, annuler ou rendre")
         elif m := re.match(r"^/api/v2/objets/(BO-[0-9a-f]{12})/commentaires$", route):
             self._json(201, {"id": board.commenter(org, m.group(1), str(corps.get("texte") or ""), auteur="studio:humain")})
+        elif route == "/api/v2/automatisations/laboratoire":
+            from . import laboratoire
+            if urlsplit(self.path).query:
+                self._erreur(400, "Le projet doit figurer uniquement dans le corps de la demande.")
+                return
+            resultat = laboratoire.traiter(org, corps)
+            self._json(201 if corps["action"] == "lancer" and not resultat["doublon"] else 200, resultat)
         elif route == "/api/v2/automatisations/atelier":
             from . import atelier
             if urlsplit(self.path).query:

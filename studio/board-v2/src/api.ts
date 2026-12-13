@@ -27,7 +27,7 @@ export class ErreurApi extends Error {
   }
 }
 
-async function json<T>(chemin: string, init?: RequestInit): Promise<T> {
+export async function json<T>(chemin: string, init?: RequestInit): Promise<T> {
   const r = await fetch(chemin, { credentials: "same-origin", ...init });
   const data = (await r.json().catch(() => ({}))) as { erreur?: string };
   if (!r.ok) throw new ErreurApi(data.erreur || `erreur ${r.status}`, r.status);

@@ -99,7 +99,8 @@ def contexte(projet: str = "") -> str:
         lignes.append("Projets : " + ", ".join(f"{e['nom']} ({e['objets']} cartes)" for e in projets))
         c = missions._connecter(org)
         try:
-            for r in c.execute("SELECT m.objectif, m.statut, m.source FROM missions m WHERE m.tenant_id=? AND m.source<>'communaute' "
+            for r in c.execute("SELECT m.objectif, m.statut, m.source FROM missions m WHERE m.tenant_id=? "
+                               "AND m.source NOT IN ('communaute','board-laboratoire') "
                                "ORDER BY m.maj DESC LIMIT 8", (org,)):
                 lignes.append(f"- mission {r['statut'].lower()} : {r['objectif'][:110]}")
             for r in c.execute("SELECT espace, meta FROM board_objets WHERE tenant_id=? AND supprime=0 AND meta LIKE '%livrable_de%' "

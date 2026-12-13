@@ -56,6 +56,7 @@ export interface AgentResume {
 
 export interface MissionResume {
   id: string;
+  laboratoire?: boolean;
   objectif: string;
   statut: string;
   cree: number;

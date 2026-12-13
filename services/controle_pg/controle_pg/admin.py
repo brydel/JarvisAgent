@@ -34,7 +34,8 @@ TABLES_REFERENCES = ("board_references", "board_reference_fragments", "board_ref
 ORDRE_IMPORT = ("organisations", "reglages_tenant", "executants", "connexions", "missions", "taches", "tentatives",
                 "approbations", "artefacts", "board_objets", "evenements", "board_liens", "board_assets",
                 "board_commentaires", "effets_outbox", "effets_inbox", "board_versions_texte", *TABLES_REFERENCES,
-                "conversation_fils", "conversation_tours", "board_automatisations", "board_executions", "board_competences")
+                "conversation_fils", "conversation_tours", "board_automatisations", "board_executions", "board_competences",
+                "board_evaluations", "board_verdicts")
 
 
 def dossier_config() -> Path:
@@ -100,8 +101,9 @@ def preparer(base: str = "jarvis", *, port: int = 5432, nouveau_mot_de_passe: bo
         conn.execute(sql.SQL("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {}").format(ident))
         conn.execute(sql.SQL("GRANT SELECT, INSERT, UPDATE ON {} TO {}").format(
             sql.SQL(", ").join(sql.Identifier(t) for t in ECRITURE), ident))
-        # Journal et versions publiées de l'atelier : ajout seul, y compris après une mise à niveau.
-        conn.execute(sql.SQL("GRANT SELECT, INSERT ON evenements, board_competences TO {}").format(ident))
+        # Journal, versions et décisions : ajout seul, y compris après une mise à niveau.
+        conn.execute(sql.SQL("GRANT SELECT, INSERT ON evenements, board_competences, board_evaluations, "
+                             "board_verdicts TO {}").format(ident))
         # La rotation de l'historique supprime les anciennes versions sans jamais les réécrire.
         conn.execute(sql.SQL("GRANT SELECT, INSERT, DELETE ON board_versions_texte TO {}").format(ident))
         conn.execute(sql.SQL("GRANT SELECT ON meta TO {}").format(ident))
@@ -132,7 +134,8 @@ def migrer_depuis_sqlite(chemin: Path, base: str = "jarvis") -> dict:
                 raise RuntimeError("la base PostgreSQL contient déjà des missions : migration refusée")
             for table in ORDRE_IMPORT:
                 if table in ("board_versions_texte", *TABLES_REFERENCES, "conversation_fils", "conversation_tours",
-                             "board_automatisations", "board_executions", "board_competences") and not src.execute(
+                             "board_automatisations", "board_executions", "board_competences",
+                             "board_evaluations", "board_verdicts") and not src.execute(
                         "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
                     bilan[table] = 0  # ancienne installation antérieure à cette table
                     continue
@@ -149,6 +152,8 @@ def migrer_depuis_sqlite(chemin: Path, base: str = "jarvis") -> dict:
                 cles = {"evenements": ("seq",), "reglages_tenant": ("tenant_id",),
                         "board_reference_fichiers": ("tenant_id", "reference_id", "role"),
                         "board_competences": ("tenant_id", "espace", "id", "version"),
+                        "board_evaluations": ("tenant_id", "espace", "mission_id"),
+                        "board_verdicts": ("tenant_id", "espace", "mission_id", "revision"),
                         "board_versions_texte": ("tenant_id", "objet_id", "version")}.get(table, ("id",) if "id" in cols else ())
                 if cles:  # relecture et comparaison valeur par valeur
                     lecture = conn.execute(sql.SQL("SELECT * FROM {}").format(sql.Identifier(table)))

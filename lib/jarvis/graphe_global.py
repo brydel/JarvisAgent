@@ -160,7 +160,8 @@ def _journal(c, tenant_id, page, limite, selection):
       SELECT e.seq,e.tenant_id,e.mission_id,e.tache_id,e.type,e.donnees,e.ts,m.objectif,
         {journal_memoire._nature(backend)} AS nature
       FROM evenements e JOIN missions m ON m.id=e.mission_id AND m.tenant_id=e.tenant_id
-      WHERE e.tenant_id=? AND e.type IN ('tache_etat','tache_retenue','approbation','frustration_declaree')
+      WHERE e.tenant_id=? AND m.source<>'board-laboratoire'
+        AND e.type IN ('tache_etat','tache_retenue','approbation','frustration_declaree')
     ) SELECT * FROM journal WHERE nature IS NOT NULL"""
     total = c.execute("SELECT COUNT(*) AS n FROM (" + sql + ") total", (tenant_id,)).fetchone()["n"]
     lignes = c.execute(sql + " ORDER BY seq DESC LIMIT ? OFFSET ?", (tenant_id, limite, (page - 1) * limite)).fetchall()

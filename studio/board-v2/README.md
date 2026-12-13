@@ -268,6 +268,81 @@ et la compétence de base, retrouve le texte depuis le projet et vérifie les pr
 Une version indisponible bloque le départ. Aucune permission ou extension n’est ajoutée.
 Les tâches spécialisées sont exclues des statistiques des compétences de base.
 
+## Laboratoire d’évaluation
+
+Depuis une carte, choisis **Laboratoire d’évaluation** dans le menu ou cherche « comparer agents »
+avec `Ctrl/Cmd + K`. Un lien direct prend la forme `/v2/?vue=board&laboratoire=1&carte=BO-…`.
+La [démo du laboratoire](/v2/?demo=1&vue=board&laboratoire=1) ouvre un cas fictif à Montréal.
+Les deux réponses abordent les quatre sujets du pilote. La première annonce un budget de 15 000 $ CA
+alors que le document indique 12 500 $ CA. **Voir les preuves** permet de relire les deux passages.
+
+### Préparer un essai
+
+1. Choisis **Nouvel essai**. Pour relire des textes privés, utilise **Coller deux réponses**.
+   La comparaison, les textes collés et le choix local restent dans l’onglet jusqu’à la fermeture du laboratoire.
+2. Pour faire travailler des agents, conserve la carte du projet, fixe un objectif commun et indique un à huit
+   critères distincts, un par ligne. Ces critères restent dans le projet et sont exclus des documents des agents.
+   Sélectionne jusqu’à trois passages de la mémoire. Les deux variantes reçoivent la même source et les mêmes passages.
+   Au-delà de 80 cartes admissibles, le champ **Carte source** ouvre une recherche par titre, type ou identifiant,
+   paginée par groupes de 20. Une correspondance exacte passe avant les résultats partiels. La touche Entrée
+   sélectionne le premier résultat s’il est disponible. Échap conserve la sélection actuelle.
+3. Choisis les fournisseurs, rôles, compétences et versions A et B. Pour mesurer l’effet d’une nouvelle consigne,
+   garde le même fournisseur, le même rôle et la même compétence de base. Change uniquement la version.
+4. **Relire avant envoi** montre les deux documents et les connexions payantes. Vérifie les textes avant de
+   confirmer. Une comparaison crée une carte de mission et deux analyses documentaires L1 avec une tentative
+   chacune. Une connexion active nécessite aussi un exécutant disponible. Pour simuler dans Studio, sélectionne
+   le fournisseur factice des deux côtés.
+
+### Lire les résultats et améliorer une compétence
+
+La **Lecture à l’aveugle** mélange les deux réponses et masque leurs profils, scores et mesures. Dans **Décider**,
+choisis une réponse, une égalité ou le rejet des deux et indique un motif. La correspondance avec les variantes
+est révélée après le choix. Une révision conserve la décision précédente. Seuls deux rapports complets acceptés
+peuvent faire l’objet d’une décision dans Studio. Un rapport dépassant 24 000 caractères est signalé et tronqué.
+
+La **pertinence** mesure la part des critères abordés. Une phrase doit reprendre au moins 60 % des termes
+significatifs du critère. La **précision** mesure la part des phrases distinctes rapprochées d’un passage sans
+alerte. Un critère étayé exige aussi la concordance des valeurs attendues. Cette lecture locale compare notamment
+les noms, unités, chiffres, négations et citations. Une reformulation ou une contradiction peut lui échapper.
+Les alertes invitent à vérifier la source. Au-delà de 120 phrases par réponse, 700 caractères par phrase ou
+320 phrases de référence, les scores concernés sont masqués.
+
+Si un passage contient plusieurs chiffres, la lecture vérifie aussi leur attribution aux personnes, aux lieux
+et aux périodes. Une contradiction entre deux passages fait apparaître les deux extraits. **Preuves** permet
+de filtrer les points **À vérifier** dans un rapport long. La matrice **Comparer critère par critère** ramène
+directement à la phrase concernée. Les exemples de régression de `src/laboratoire/attribution.test.ts`
+permettent de vérifier ces règles sur des cas français construits à la main.
+
+Dans **Mesures**, la durée exclut l’attente en file. Les jetons et le coût en dollars US proviennent des relevés
+disponibles de l’exécutant. Un tiret signale une donnée absente. L’estimation sur tarifs saisis reste locale.
+Le bilan par paire conserve le dernier choix par carte dans les 40 essais récents, y compris si A et B sont inversés.
+Les simulations et les textes collés en sont exclus. À partir de cinq choix tranchés, un intervalle de Wilson à 95 %
+illustre l’incertitude sous l’hypothèse de cartes indépendantes. Les égalités et doubles refus sont comptés séparément.
+
+**Améliorer** prépare une consigne modifiable dans l’atelier. Teste le brouillon, vérifie les contraintes et confirme
+son partage si tu souhaites publier une version. **Comparer cette version** reprend le cas avec la référence en A
+et la nouvelle version en B. Colle une nouvelle réponse ou confirme un nouvel envoi. Aucune recommandation ne
+déclenche de publication, d’entraînement ou de réaffectation automatique dans l’orchestre.
+
+### Exploitation du laboratoire
+
+La route authentifiée `GET /api/v2/automatisations/laboratoire?espace=…` liste les connexions et les résumés
+du projet sans les critères ni les rapports. Sur la même route, `POST` reçoit une action parmi `preparer`,
+`lancer`, `ouvrir` et `decider`. Le lancement exige confirmation, empreinte SHA-256 du protocole relu et
+`operation_id` unique réutilisé en cas de réponse réseau perdue. Les documents, sources, passages et conditions
+de connexion sont revérifiés avant envoi. Si le contexte a changé, prépare un nouvel essai. Un conflit de révision
+au moment de décider renvoie HTTP 409. Rouvre l’essai pour lire les derniers choix.
+
+Les tables `board_evaluations` et `board_verdicts` conservent les protocoles et décisions par organisation et
+projet, par ajout uniquement. L’ouverture renvoie les dix décisions les plus récentes. Les rapports d’essai restent
+hors de la mémoire documentaire du projet. Sur PostgreSQL existant, rejoue la préparation du schéma du service
+de contrôle. Mets à jour le serveur et les exécutants avant le premier essai. Vérifie la prise en charge de
+`--json` par la CLI Codex pour les relevés de jetons.
+
+Pour vérifier le parcours sans fournisseur payant, lance `PYTHONPATH=lib:tests python3 -m unittest test_laboratoire`
+depuis la racine puis `npm run build`, `npx vitest run src/laboratoire` et `npx playwright test laboratoire.spec.ts`
+depuis `studio/board-v2`.
+
 ## Fiches de cartes
 
 Dans la [démo du Board](/v2/?demo=1&vue=board&carte=BO-demo-note), la **Note de cadrage** est déjà sélectionnée. Choisis **Fiche**, utilise le menu de la carte ou appuie sur `Ctrl/Cmd + Entrée` depuis le canevas.

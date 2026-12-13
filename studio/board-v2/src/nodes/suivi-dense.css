@@ -29,6 +29,12 @@
   font: var(--fw-medium) var(--fsc-base)/22px var(--font-sans);
 }
 .c-mission .etiquette-type svg, .c-agents .entete > svg { color: var(--rl-petale); }
+.c-mission .etiquette-type.c-essai {
+  padding: 5px 10px; margin-left: -6px; border-radius: 18px; color: var(--rl-titre); cursor: pointer;
+  border: 1px solid var(--rl-bord); background: var(--rl-voile); transition: background-color .18s;
+}
+.c-mission .etiquette-type.c-essai:hover { background: var(--rl-halo); }
+.c-mission .etiquette-type.c-essai:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .c-mission .statut-pill {
   font-size: var(--fsc-sm);
   font-weight: var(--fw-medium);

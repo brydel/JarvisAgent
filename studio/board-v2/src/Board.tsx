@@ -178,6 +178,7 @@ export function Board({ source, charge }: Props) {
       void b.modifier(ids.map((id, i) => ({ id, champs: { z: max + 1 + i } })), "Amener devant");
     },
     inspecter: (id) => b.inspecter(id),
+    laboratoire: (id) => b.ouvrirAutomatisations("laboratoire", id),
     agrandir: (src, titre) => setVisionneuse({ src, titre }),
     sortirDuDossier: (id) => {
       const o = b.objet(id);
@@ -343,7 +344,7 @@ export function Board({ source, charge }: Props) {
           <Automatisations key={source.espace} source={source} objets={etat.objets} initiale={outil.initiale}
             fermer={fermerOutil} execution={outil.execution} orchestre={outil.type === "orchestre"}
             planifier={outil.type === "planifier"} memoire={outil.type === "memoire"}
-            registre={outil.type === "registre"} atelier={outil.type === "atelier"} />
+            registre={outil.type === "registre"} atelier={outil.type === "atelier"} laboratoire={outil.type === "laboratoire"} />
         </Suspense>}
         {outil?.type === "connexions" && etat && !presentation && <Suspense fallback={<div role="status" className="rc-attente">Ouverture des connexions…</div>}>
           <Connexions etat={etat} sourceId={outil.sourceId} cibleId={outil.cibleId} demo={source.demo} fermer={fermerOutil}

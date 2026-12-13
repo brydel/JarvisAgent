@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import type { Node, NodeProps } from "@xyflow/react";
-import { Bold, Check, CircleAlert, CircleCheck, Clock3, CornerDownRight, FileText, Italic, List, Loader, Pencil, Target, Underline, Users, Wrench, X } from "lucide-react";
+import { Bold, Check, CircleAlert, CircleCheck, Clock3, CornerDownRight, FileText, FlaskConical, Italic, List, Loader, Pencil, Target, Underline, Users, Wrench, X } from "lucide-react";
 import type { AgentResume, DonneesNoeud, MissionResume } from "../types";
 import { libelleTache } from "../lib/format";
 import { rendreNote } from "../lib/markdown";
@@ -139,9 +139,13 @@ export const MissionNode = memo(function MissionNode({ data, selected }: P) {
   const agents = m.agents;
   return (
     <CardShell objet={o} selected={selected} sources={data.sources} classe="c-mission" entete={false}>
-      <div className="contenu" onDoubleClick={() => a.inspecter(o.id)}>
+      <div className="contenu" onDoubleClick={() => m.laboratoire ? a.laboratoire(o.id) : a.inspecter(o.id)}>
         <div className="ligne1">
-          <span className="etiquette-type"><Target size={20} aria-hidden />Mission</span>
+          {m.laboratoire ? <button type="button" className="etiquette-type c-essai nodrag nopan"
+            aria-label="Ouvrir la comparaison du laboratoire" title="Ouvrir la comparaison du laboratoire"
+            onClick={ev => { ev.stopPropagation(); a.laboratoire(o.id); }}>
+            <FlaskConical size={20} aria-hidden/>Laboratoire</button> :
+            <span className="etiquette-type"><Target size={20} aria-hidden />Mission</span>}
           <span className={`statut-pill ${s.classe}`}>
             {s.classe === "en-cours" ? <Loader size={20} className="tourne" /> : <i className="point-statut" aria-hidden />}
             {s.libelle}{s.classe === "en-cours" && <DepuisTravail agents={agents} />}
@@ -154,13 +158,13 @@ export const MissionNode = memo(function MissionNode({ data, selected }: P) {
           <output className="tab-num">{m.faites} / {m.total}</output>
         </div>
         <ul className="etapes">
-          {m.taches.slice(0, 4).map((t) => {
+          {m.taches.slice(0, 4).map((t, i) => {
             const etat = t.statut === "SUCCEEDED" ? "faite" : ["LEASED", "RUNNING", "REVIEW"].includes(t.statut) ? "encours"
               : ["FAILED", "CANCELLED", "EXPIRED"].includes(t.statut) ? "echec" : "attente";
             return (
               <li key={t.id} className={t.statut === "WAITING_APPROVAL" ? "accord" : etat}>
                 <span className={`coche ${etat}`}>{etat === "faite" ? <Check size={16} className="trait-fort" /> : etat === "echec" ? <X size={16} className="trait-fort" /> : null}</span>
-                <span className="libelle-etape">{libelleTache(t)}</span>
+                <span className="libelle-etape">{m.laboratoire && (i ? "B · " : "A · ")}{libelleTache(t)}</span>
                 {t.statut === "WAITING_APPROVAL" && <span className="accord-etape">Accord requis</span>}
                 {t.niveau && <span className="niveau" title={t.niveau === "L1" ? "Sans effet externe" : "Attend ton accord avant toute action externe"}>{t.niveau}</span>}
               </li>

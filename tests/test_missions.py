@@ -472,6 +472,19 @@ class ProtocoleTest(unittest.TestCase):
         with self.assertRaises(proto.EnveloppeInvalide):
             proto.valider_resultat({**proto.resultat(self.env, "echec"), "issue": "victoire"})
 
+    def test_consommation_optionnelle_bornee_sans_champs_libres(self):
+        ancien = proto.resultat(self.env, "echec")
+        self.assertNotIn("consommation", ancien)
+        for mesure in (None, {}, [], {"sortie": 0}, {"micro_usd": 1.1}, {"micro_usd": -1},
+                       {"micro_usd": 10**12 + 1}, {"entree": 2, "sortie": True}, {"modele": "secret"},
+                       {"entree": 2, "sortie": 0, "cache_lu": 1, "cache_ecrit": 2}):
+            with self.assertRaises(proto.EnveloppeInvalide, msg=str(mesure)):
+                proto.valider_resultat({**ancien, "consommation": mesure})
+        for mesure in ({"micro_usd": 0}, {"entree": 42, "sortie": 8, "cache_lu": 20, "cache_ecrit": 22}):
+            self.assertEqual(proto.valider_resultat(proto.resultat(
+                self.env, "echec", consommation=mesure))["consommation"], mesure)
+            self.assertNotIn("consommation", proto.resultat(self.env, "echec", factice=True, consommation=mesure))
+
 
 FAUX_CLAUDE = """#!/usr/bin/env python3
 import json, os, sys
@@ -547,11 +560,30 @@ class AdaptateursTest(unittest.TestCase):
             r = ad.Codex(binaire=str(faux)).executer(self.env)
         self.assertEqual(r["issue"], "reussi", r)
         vu = json.loads(self.journal.read_text())
-        for option in ("--ignore-user-config", "--ephemeral", "--skip-git-repo-check"):
+        for option in ("--ignore-user-config", "--ephemeral", "--skip-git-repo-check", "--json"):
             self.assertIn(option, vu["args"])
         self.assertEqual(vu["args"][vu["args"].index("--sandbox") + 1], "read-only")
         self.assertEqual(vu["args"][vu["args"].index("--disable") + 1], "hooks")
         self.assertIsNone(vu["cle"], "en mode abonnement, la clé d'API n'atteint pas le CLI")
+
+    def test_compteurs_des_deux_cli_sans_doubler_le_cache(self):
+        usage = {"input_tokens": 10, "output_tokens": 30, "cache_creation_input_tokens": 5,
+                 "cache_read_input_tokens": 15, "cached_input_tokens": 6}
+        evenement = json.dumps({"type": "turn.completed", "usage": usage})
+        bruit = json.dumps({"type": "item.completed", "text": evenement, "usage": usage})
+        self.bin.write_text(FAUX_CODEX + f"print({bruit!r})\nprint({evenement!r})\n")
+        with mock.patch.dict(os.environ, {"JOURNAL_FAUX": str(self.journal)}):
+            resultat = ad.Codex(binaire=str(self.bin)).executer(self.env)
+            self.assertEqual(resultat["consommation"], {"entree": 10, "sortie": 30, "cache_lu": 6})
+            self.bin.write_text("".join(FAUX_CLAUDE.splitlines(keepends=True)[:-1]) + "print(" + repr(json.dumps({
+                "result": evenement, "usage": usage, "total_cost_usd": 0.001234
+            })) + ")\n")
+            resultat = ad.ClaudeCode(binaire=str(self.bin)).executer(self.env)
+            self.assertEqual(resultat["consommation"], {"entree": 30, "sortie": 30, "cache_lu": 15,
+                                                       "cache_ecrit": 5, "micro_usd": 1234})
+        self.assertEqual(ad._mesure_claude({"result": evenement, "total_cost_usd": float("nan")}), {})
+        self.assertEqual(ad._mesure_codex(bruit), {})
+        self.assertEqual(ad._mesure_codex(evenement + "\n" + evenement), {})
 
     def test_binaire_windows_ignore(self):
         windows = self.dossier / "windows"

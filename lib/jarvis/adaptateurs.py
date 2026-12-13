@@ -249,7 +249,7 @@ def _consigne_travail(env: dict) -> str:
     role = specifications.role_equipe(travail)
     if role:
         # La seule partie variable reste dans les données délimitées, jamais dans le profil du rôle.
-        if env.get("mission_source") == "board-automatisation" and document.startswith("Objectif : "):
+        if env.get("mission_source") in ("board-automatisation", "board-laboratoire") and document.startswith("Objectif : "):
             debut, _, donnees = document.partition("\n\n")
             entete = debut.split("\n")
             if len(entete) >= 3 and entete[1].startswith("Vague ") and entete[2].startswith("Consigne · "):
@@ -357,6 +357,50 @@ class Factice(Adaptateur):
         return {"issue": "reussi", "contenu": contenu, "erreur": "", "factice": True}
 
 
+def _mesure_claude(sortie: dict) -> dict:
+    """Ne transporter que les compteurs de l’enveloppe JSON, jamais les données de la réponse."""
+    from .protocole_executant import consommation_valide
+    usage = sortie.get("usage")
+    compteurs = {}
+    if isinstance(usage, dict):
+        entree, lu, ecrit = (usage.get("input_tokens"), usage.get("cache_read_input_tokens", 0),
+                              usage.get("cache_creation_input_tokens", 0))
+        if all(type(n) is int and n >= 0 for n in (entree, lu, ecrit)):
+            jetons = {"entree": entree + lu + ecrit, "sortie": usage.get("output_tokens"),
+                      "cache_lu": lu, "cache_ecrit": ecrit}
+            if consommation_valide(jetons):
+                compteurs.update(jetons)
+    cout = sortie.get("total_cost_usd")
+    if type(cout) in (int, float) and 0 <= cout <= 10**6:
+        compteurs["micro_usd"] = round(cout * 10**6)
+    return {"consommation": compteurs} if compteurs else {}
+
+
+def _mesure_codex(flux: str) -> dict:
+    """Un appel exec éphémère produit un seul tour. Le cache est déjà compté dans l’entrée."""
+    from .protocole_executant import consommation_valide
+    mesure = {}
+    for ligne in flux.splitlines():
+        if "turn.completed" not in ligne or len(ligne) > 16_384:
+            continue
+        try:
+            evenement = json.loads(ligne)
+        except (ValueError, RecursionError):
+            continue
+        if not isinstance(evenement, dict) or evenement.get("type") != "turn.completed":
+            continue
+        usage = evenement.get("usage")
+        if mesure or not isinstance(usage, dict):
+            return {}
+        compteurs = {"entree": usage.get("input_tokens"), "sortie": usage.get("output_tokens")}
+        if "cached_input_tokens" in usage:
+            compteurs["cache_lu"] = usage["cached_input_tokens"]
+        if not consommation_valide(compteurs):
+            return {}
+        mesure = {"consommation": compteurs}
+    return mesure
+
+
 class ClaudeCode(Adaptateur):
     """`claude -p` (CLI officiel), sans outils, sans MCP ni hooks, depuis un dossier vide."""
 
@@ -392,19 +436,22 @@ class ClaudeCode(Adaptateur):
                 return {"issue": "fournisseur_indisponible", "contenu": "", "erreur": str(exc), "factice": False}
         try:
             sortie = json.loads(r.stdout or "{}")
-        except json.JSONDecodeError:
+        except (ValueError, RecursionError):
             sortie = {}
+        if not isinstance(sortie, dict):
+            sortie = {}
+        mesure = _mesure_claude(sortie)
         texte = str(sortie.get("result") or "")
         if r.returncode != 0 or sortie.get("is_error"):
             brut = (texte or r.stderr or r.stdout)[-500:]
             issue = "fournisseur_indisponible" if _indisponible(brut) else "echec"
-            return {"issue": issue, "contenu": "", "erreur": brut, "factice": False}
+            return {"issue": issue, "contenu": "", "erreur": brut, "factice": False, **mesure}
         outils = []
         if pieces.get("fichier") and int(sortie.get("num_turns") or 0) > 1:  # plus d'un tour : l'outil Read a servi
             outils.append({"outil": "Read", "detail": pieces["fichier"]})
         for refus in (sortie.get("permission_denials") or [])[:3]:
             outils.append({"outil": "refusé", "detail": str(refus.get("tool_name") if isinstance(refus, dict) else refus)[:200]})
-        return {"issue": "reussi", "contenu": texte, "erreur": "", "factice": False, "outils": outils}
+        return {"issue": "reussi", "contenu": texte, "erreur": "", "factice": False, "outils": outils, **mesure}
 
 
 class Codex(Adaptateur):
@@ -439,7 +486,7 @@ class Codex(Adaptateur):
             image = [f"--image={Path(dossier) / pieces['fichier']}"] if pieces.get("image") else []
             cmd = [self.binaire, "exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral",
                    "--ignore-user-config", "--disable", "hooks", "--color", "never",
-                   "--output-last-message", str(sortie), *image, "--", consigne]
+                   "--json", "--output-last-message", str(sortie), *image, "--", consigne]
             try:
                 r = executer_processus(cmd, cwd=dossier, timeout=env["delai_s"], annulation=controle(env),
                                        env=_env_sans_cles(self.mode_auth))
@@ -448,18 +495,19 @@ class Codex(Adaptateur):
             except OSError as exc:
                 return {"issue": "fournisseur_indisponible", "contenu": "", "erreur": str(exc), "factice": False}
             texte = sortie.read_text(encoding="utf-8") if sortie.exists() else ""
+        declaration = _mesure_codex(r.stdout or "")
         if r.returncode != 0 or not texte.strip():
-            brut = (r.stderr or r.stdout)[-500:]
-            issue = "fournisseur_indisponible" if _indisponible(brut) else "echec"
-            return {"issue": issue, "contenu": "", "erreur": brut, "factice": False}
+            # Le flux JSON peut inclure des messages intermédiaires. Ne pas le recopier dans le journal.
+            brut = (r.stderr or "Réponse Codex indisponible.")[-500:]
+            issue = "fournisseur_indisponible" if _indisponible(r.stderr or r.stdout or "") else "echec"
+            return {"issue": issue, "contenu": "", "erreur": brut, "factice": False, **declaration}
         outils = [{"outil": "image jointe", "detail": pieces["fichier"]}] if pieces.get("image") else []
-        declaration = {}
         contenu, separation, derniere = texte.rstrip().rpartition("\n")
         note = derniere.removeprefix(MARQUE_FRICTION).strip()
         if derniere.startswith(MARQUE_FRICTION) and note:
             from .protocole_executant import FRUSTRATION_MAX
             if len(note) <= FRUSTRATION_MAX:
-                declaration = {"frustration": note}
+                declaration["frustration"] = note
                 if not separation or not contenu.strip():
                     return {"issue": "echec", "contenu": "", "erreur": "la réponse ne contient que la déclaration",
                             "factice": False, "outils": outils, **declaration}

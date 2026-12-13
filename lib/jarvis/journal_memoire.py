@@ -32,7 +32,7 @@ def _nature(backend: str) -> str:
       WHEN e.type='tache_etat' THEN CASE
         WHEN {vers} IN ('WAITING_APPROVAL', 'WAITING_PROVIDER') THEN 'blocage'
         WHEN {de}='REVIEW' AND {vers} IN ('FAILED', 'RETRY_SCHEDULED')
-             AND {raison} LIKE 'revue refusée :%' THEN 'refus'
+             AND substr({raison}, 1, length('revue refusée :'))='revue refusée :' THEN 'refus'
         WHEN {vers} IN ('FAILED', 'RETRY_SCHEDULED', 'EXPIRED') THEN 'echec'
         WHEN {vers}='QUEUED' AND {de} IN ('RETRY_SCHEDULED', 'WAITING_PROVIDER', 'WAITING_APPROVAL') THEN 'reprise'
         WHEN {vers}='LEASED' AND EXISTS (
@@ -130,7 +130,8 @@ def lire(tenant_id: str, espace: str, *, avant: str | None = None, limite: int =
           WITH journal AS (
             SELECT e.seq,e.tenant_id,e.mission_id,e.tache_id,e.type,e.donnees,e.ts,m.objectif,{_nature(backend)} AS nature
             FROM evenements e JOIN missions m ON m.id=e.mission_id AND m.tenant_id=e.tenant_id
-            WHERE e.tenant_id=? AND e.seq<? AND e.type IN ('tache_etat','tache_retenue','approbation','frustration_declaree')
+            WHERE e.tenant_id=? AND e.seq<? AND m.source<>'board-laboratoire'
+              AND e.type IN ('tache_etat','tache_retenue','approbation','frustration_declaree')
               AND (e.espace=? OR (e.espace IS NULL AND EXISTS (
                 SELECT 1 FROM board_objets o
                 WHERE o.tenant_id=e.tenant_id AND o.mission_id=e.mission_id AND o.espace=?

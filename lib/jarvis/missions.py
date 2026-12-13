@@ -231,6 +231,36 @@ CREATE TRIGGER IF NOT EXISTS board_competences_modification BEFORE UPDATE ON boa
     BEGIN SELECT RAISE(ABORT, 'Version de compétence immuable'); END;
 CREATE TRIGGER IF NOT EXISTS board_competences_suppression BEFORE DELETE ON board_competences
     BEGIN SELECT RAISE(ABORT, 'Version de compétence immuable'); END;
+-- Les références de la comparaison et les décisions humaines ne contiennent aucune copie des réponses.
+CREATE TABLE IF NOT EXISTS board_evaluations (
+    tenant_id TEXT NOT NULL REFERENCES organisations(id), espace TEXT NOT NULL,
+    mission_id TEXT NOT NULL REFERENCES missions(id), source_id TEXT NOT NULL, carte_id TEXT NOT NULL,
+    operation_id TEXT NOT NULL, empreinte TEXT NOT NULL, protocole TEXT NOT NULL, cree REAL NOT NULL,
+    PRIMARY KEY (tenant_id, espace, mission_id), UNIQUE (tenant_id, espace, operation_id));
+CREATE INDEX IF NOT EXISTS board_evaluations_projet ON board_evaluations (tenant_id, espace, cree, mission_id);
+CREATE UNIQUE INDEX IF NOT EXISTS board_evaluations_mission ON board_evaluations (tenant_id, mission_id);
+CREATE TABLE IF NOT EXISTS board_verdicts (
+    tenant_id TEXT NOT NULL, espace TEXT NOT NULL, mission_id TEXT NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision >= 1), empreinte TEXT NOT NULL,
+    choix TEXT NOT NULL, motif TEXT NOT NULL, cree REAL NOT NULL,
+    PRIMARY KEY (tenant_id, espace, mission_id, revision),
+    FOREIGN KEY (tenant_id, espace, mission_id) REFERENCES board_evaluations(tenant_id, espace, mission_id));
+CREATE TRIGGER IF NOT EXISTS board_evaluations_remplacement BEFORE INSERT ON board_evaluations
+    WHEN EXISTS (SELECT 1 FROM board_evaluations WHERE tenant_id=NEW.tenant_id
+                 AND (mission_id=NEW.mission_id OR (espace=NEW.espace AND operation_id=NEW.operation_id)))
+    BEGIN SELECT RAISE(ABORT, 'Entrée du laboratoire déjà enregistrée'); END;
+CREATE TRIGGER IF NOT EXISTS board_evaluations_modification BEFORE UPDATE ON board_evaluations
+    BEGIN SELECT RAISE(ABORT, 'Historique du laboratoire immuable'); END;
+CREATE TRIGGER IF NOT EXISTS board_evaluations_suppression BEFORE DELETE ON board_evaluations
+    BEGIN SELECT RAISE(ABORT, 'Historique du laboratoire immuable'); END;
+CREATE TRIGGER IF NOT EXISTS board_verdicts_remplacement BEFORE INSERT ON board_verdicts
+    WHEN EXISTS (SELECT 1 FROM board_verdicts WHERE tenant_id=NEW.tenant_id AND espace=NEW.espace
+                 AND (mission_id=NEW.mission_id AND revision=NEW.revision))
+    BEGIN SELECT RAISE(ABORT, 'Entrée du laboratoire déjà enregistrée'); END;
+CREATE TRIGGER IF NOT EXISTS board_verdicts_modification BEFORE UPDATE ON board_verdicts
+    BEGIN SELECT RAISE(ABORT, 'Historique du laboratoire immuable'); END;
+CREATE TRIGGER IF NOT EXISTS board_verdicts_suppression BEFORE DELETE ON board_verdicts
+    BEGIN SELECT RAISE(ABORT, 'Historique du laboratoire immuable'); END;
 """
 
 _SCHEMA += outbox.SCHEMA_SQLITE
@@ -621,24 +651,36 @@ def declarer_connexion(tenant_id: str, fournisseur: str, mode_auth: str, *, paya
 
 
 def _router(c: sqlite3.Connection, tache: sqlite3.Row, executant: sqlite3.Row, now: float) -> tuple[str, str]:
-    """(fournisseur, '') si une connexion admise existe, sinon ('', raison). Décidé AVANT l'envoi."""
+    """(fournisseur, '') si admis, ('', raison) si bloqué, ('', '') pour laisser un autre poste essayer."""
     reglages = _reglages(c, tache["tenant_id"])
+    labo = tache["origine"] == "board-laboratoire"
     proposes = json.loads(executant["fournisseurs"])
     voulu = tache["fournisseur"]
+    if labo and voulu not in proposes:
+        return "", ""
     candidats = proposes if voulu == "auto" else [voulu] if voulu in proposes else []
+    verrou = " FOR SHARE" if labo and backend().nom == "postgres" else ""
     raisons = []
     for f in candidats:
-        cx = c.execute("SELECT * FROM connexions WHERE tenant_id=? AND fournisseur=?",
+        cx = c.execute("SELECT * FROM connexions WHERE tenant_id=? AND fournisseur=?" + verrou,
                        (tache["tenant_id"], f)).fetchone()
         if cx is None or not cx["active"]:
             raisons.append(f"{f} : aucune connexion déclarée")
         elif executant["profil"] not in ELIGIBILITE[cx["mode_auth"]]:
+            if labo:
+                return "", ""
             raisons.append(f"{f} : authentification « {cx['mode_auth']} » non admise en {executant['profil']}")
         elif cx["payant"] and reglages["budget_inference_centimes"] - reglages["consomme_centimes"] <= 0:
             raisons.append(f"{f} : connexion payante sans budget d'inférence (zéro par défaut)")
         elif cx["indisponible_jusqua"] > now:
             raisons.append(f"{f} : indisponible ({cx['raison'] or 'quota'})")
         else:
+            if labo:
+                from . import laboratoire_resultats
+                try:
+                    laboratoire_resultats.verifier_envoi(c, tache, cx)
+                except MissionError:
+                    return "", "Comparaison suspendue. Vérifiez les sources et la connexion approuvées."
             return f, ""
     return "", "; ".join(raisons) or f"aucun fournisseur compatible ({voulu}) sur cet exécutant"
 
@@ -738,6 +780,9 @@ def deleguer(tenant_id: str, parent_id: str, spec: dict, *, demandeur: str, now:
         parent = c.execute("SELECT * FROM taches WHERE id=? AND tenant_id=?", (parent_id, tenant_id)).fetchone()
         if parent is None:
             raise MissionError("inconnue", f"tâche inconnue : {parent_id}")
+        if c.execute("SELECT 1 FROM missions WHERE tenant_id=? AND id=? AND source='board-laboratoire'",
+                     (tenant_id, parent["mission_id"])).fetchone():
+            raise MissionError("delegation", "La comparaison est limitée aux deux variantes approuvées.")
         if parent["statut"] in TERMINAUX:
             raise MissionError("delegation", "la tâche parente est terminée")
         if parent["profondeur"] + 1 > PROFONDEUR_MAX:
@@ -880,7 +925,9 @@ def reclamer(executant_id: str, secret: str, *, now: float | None = None) -> dic
         caps = set(json.loads(e["capacites"]))
         retenues: dict[str, str] = {}  # mission → « bloquée par … » (relations « dépend de » du Board), une fois par appel
         # PostgreSQL : les tâches prises par une réclamation concurrente sont sautées (SKIP LOCKED)
-        for t in c.execute("SELECT * FROM taches WHERE tenant_id=? AND statut=? ORDER BY cree, id"
+        for t in c.execute("SELECT t.*, (SELECT m.source FROM missions m WHERE m.tenant_id=t.tenant_id "
+                           "AND m.id=t.mission_id) AS origine FROM taches t "
+                           "WHERE t.tenant_id=? AND t.statut=? ORDER BY t.cree, t.id"
                            + backend().verrou_file, (tenant, QUEUED)).fetchall():
             if not set(json.loads(t["capacites"])) <= caps:
                 continue
@@ -897,6 +944,8 @@ def reclamer(executant_id: str, secret: str, *, now: float | None = None) -> dic
                     _evenement(c, tenant, "tache_retenue", mission_id=t["mission_id"], tache_id=t["id"], now=now, raison=raison)
                 continue
             fournisseur, raison = _router(c, t, e, now)
+            if not fournisseur and not raison:
+                continue
             jeton = t["bail_jeton"] + 1
             aid = _id("AT")
             cle = f"{t['id']}:{jeton}"
@@ -926,6 +975,11 @@ def reclamer(executant_id: str, secret: str, *, now: float | None = None) -> dic
                 "objectif": m["objectif"], "mission_source": m["source"],
                 "essais_max": t["essais_max"],
             }
+            if m["source"] == "board-laboratoire":
+                # _router a vérifié et verrouillé cette connexion jusqu’à la remise du bail.
+                enveloppe["mode_auth"] = c.execute(
+                    "SELECT mode_auth FROM connexions WHERE tenant_id=? AND fournisseur=?",
+                    (tenant, fournisseur)).fetchone()["mode_auth"]
             from . import specifications
             enveloppe["contrats"] = specifications.pour_mission(enveloppe)
             return enveloppe
@@ -1042,9 +1096,21 @@ def _appliquer_resultat(c: sqlite3.Connection, executant_id: str, secret: str, r
     t = _tache_du_bail(c, e, r["tache_id"], r["tentative_id"], r["bail_jeton"], now)
     if tent is None or tent["id"] != r["tentative_id"]:
         raise MissionError("perime", "tentative inconnue pour ce bail")
+    factice = bool(r.get("factice")) or tent["fournisseur"] == "factice"
+    labo = c.execute("SELECT e.espace FROM missions m LEFT JOIN board_evaluations e "
+                     "ON e.tenant_id=m.tenant_id AND e.mission_id=m.id "
+                     "WHERE m.tenant_id=? AND m.id=? AND m.source='board-laboratoire'",
+                     (t["tenant_id"], t["mission_id"])).fetchone()
+    if labo:
+        # Les messages libres d’un CLI peuvent contenir le document ou une réponse non expurgée.
+        r = {**r, "erreur": "Analyse du laboratoire indisponible." if r.get("erreur") else "",
+             "outils": [], "frustration": None}
     c.execute("UPDATE tentatives SET fin=?, issue=?, erreur=? WHERE id=?",
               (now, r["issue"], r.get("erreur", ""), tent["id"]))
-    factice = bool(r.get("factice")) or tent["fournisseur"] == "factice"
+    if r.get("consommation") and not factice:
+        # Le bail et le dédoublonnage ont été vérifiés. Ce relevé déclaratif n’autorise aucun débit.
+        _evenement(c, t["tenant_id"], "consommation", mission_id=t["mission_id"], tache_id=t["id"], now=now,
+                   tentative_id=tent["id"], consommation=r["consommation"], espace=labo["espace"] if labo else None)
     if r.get("frustration"):
         from . import memoire
         _evenement(c, t["tenant_id"], "frustration_declaree", mission_id=t["mission_id"], tache_id=t["id"], now=now,
@@ -1059,9 +1125,10 @@ def _appliquer_resultat(c: sqlite3.Connection, executant_id: str, secret: str, r
             _transition(c, t, RUNNING, now=now)
             t = c.execute("SELECT * FROM taches WHERE id=?", (t["id"],)).fetchone()
         aid = _id("AR")
+        # Une réponse d’essai ne doit pas devenir une note, une notification ou une source de travail.
         c.execute("INSERT INTO artefacts (id, tenant_id, mission_id, tache_id, tentative_id, type, contenu, empreinte, "
                   "fournisseur, factice, cree) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                  (aid, t["tenant_id"], t["mission_id"], t["id"], tent["id"], "rapport", r["contenu"],
+                  (aid, t["tenant_id"], t["mission_id"], t["id"], tent["id"], "evaluation" if labo else "rapport", r["contenu"],
                    hashlib.sha256(r["contenu"].encode()).hexdigest(), tent["fournisseur"], int(factice), now))
         _evenement(c, t["tenant_id"], "artefact", mission_id=t["mission_id"], tache_id=t["id"], now=now,
                    artefact_id=aid, fournisseur=tent["fournisseur"], factice=factice)
@@ -1077,7 +1144,7 @@ def _appliquer_resultat(c: sqlite3.Connection, executant_id: str, secret: str, r
         elif t["type"] == "converser":  # prise de parole d'un agent : publiée dans le réseau, jamais une carte
             outbox.enregistrer(c, t["tenant_id"], "social.tour", {"travail": json.loads(t["travail"]), "contenu": r["contenu"]},
                                cle=f"social:{t['id']}", now=now)
-        else:
+        elif not labo:
             livrable = _poser_livrable(c, t, r["contenu"], now)
             # Les étapes approuvées restent sur le Board, sans diffusion à Telegram, au chef ou à la mémoire.
             if livrable and c.execute("SELECT 1 FROM missions WHERE tenant_id=? AND id=? AND source<>'board-automatisation'",
@@ -1090,6 +1157,9 @@ def _appliquer_resultat(c: sqlite3.Connection, executant_id: str, secret: str, r
     if r["issue"] == "fournisseur_indisponible":
         c.execute("UPDATE connexions SET indisponible_jusqua=?, raison=? WHERE tenant_id=? AND fournisseur=?",
                   (now + INDISPONIBILITE_S, r.get("erreur", "")[:200], t["tenant_id"], tent["fournisseur"]))
+        if labo:
+            # Une seule prise en charge par variante. Seule la personne peut décider de rejouer l’essai.
+            return {**_echec(c, t, now, "fournisseur indisponible", factice=factice), "issue": r["issue"]}
         # l'essai ne compte pas : le fournisseur n'a pas pu travailler
         # nouveau routage dès le prochain balayage : un autre fournisseur compatible peut prendre le relais
         _transition(c, t, WAITING_PROVIDER, now=now, raison=f"{tent['fournisseur']} indisponible", factice=factice,
@@ -1244,7 +1314,7 @@ def board_ajouter(tenant_id: str, espace: str, type_: str, contenu: str, *, aute
             raise MissionError("inconnue", f"fichier inconnu : {asset_id}")
         # Discussions et étapes d'automatisation restent rattachées à leur projet d'origine.
         if mission_id and not c.execute("SELECT 1 FROM missions WHERE id=? AND tenant_id=? "
-                                        "AND source NOT IN ('board-conversation','board-automatisation')",
+                                        "AND source NOT IN ('board-conversation','board-automatisation','board-laboratoire')",
                                         (mission_id, tenant_id)).fetchone():
             raise MissionError("inconnue", f"mission inconnue : {mission_id}")
         oid = _inserer_objet(c, tenant_id, espace, type_, contenu, auteur=auteur, x=x, y=y, largeur=largeur,
@@ -1698,7 +1768,8 @@ def board(tenant_id: str, espace: str) -> list[dict]:
                 f"SELECT id, statut FROM missions WHERE tenant_id=? AND id IN {du_board}", (tenant_id, tenant_id, espace))}
             artefacts: dict[str, list] = {}
             for a in c.execute("SELECT id, mission_id, tache_id, type, contenu, fournisseur, factice, revue, cree FROM artefacts "
-                               f"WHERE tenant_id=? AND mission_id IN {du_board} ORDER BY cree", (tenant_id, tenant_id, espace)):
+                               f"WHERE tenant_id=? AND type<>'evaluation' AND mission_id IN {du_board} ORDER BY cree",
+                               (tenant_id, tenant_id, espace)):
                 d = dict(a)
                 artefacts.setdefault(d.pop("mission_id"), []).append(d)
             for o in objets:
@@ -1763,8 +1834,15 @@ def mission(tenant_id: str, mission_id: str) -> dict:
         d = dict(m)
         d["taches"] = [dict(t) for t in c.execute("SELECT * FROM taches WHERE mission_id=? AND tenant_id=? "
                                                   "ORDER BY cree, id", (mission_id, tenant_id))]
-        d["artefacts"] = [dict(a) for a in c.execute("SELECT * FROM artefacts WHERE mission_id=? AND tenant_id=?",
-                                                     (mission_id, tenant_id))]
+        # Les documents et réponses du laboratoire nécessitent une nouvelle vérification du projet,
+        # des droits sur la source et des empreintes. L’inspection générique ne montre que l’exécution.
+        if m["source"] == "board-laboratoire":
+            for t in d["taches"]:
+                t["travail"] = "{}"
+            d["artefacts"] = []
+        else:
+            d["artefacts"] = [dict(a) for a in c.execute("SELECT * FROM artefacts WHERE mission_id=? AND tenant_id=?",
+                                                         (mission_id, tenant_id))]
         d["approbations"] = [dict(a) for a in c.execute(
             "SELECT * FROM approbations WHERE tenant_id=? AND tache_id IN "
             "(SELECT id FROM taches WHERE mission_id=?)", (tenant_id, mission_id))]
