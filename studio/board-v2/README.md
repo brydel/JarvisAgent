@@ -111,6 +111,31 @@ SQLite crée les deux tables au démarrage. Pour PostgreSQL, préparer la base d
 
 Depuis la racine, lancer `python3 -m unittest discover -s tests -p 'test_automatisation*.py'`. Dans `studio/board-v2`, lancer `npm run build` puis `npx playwright test automatisations.spec.ts`.
 
+## Chef d’orchestre visuel
+
+Depuis une carte, choisis **Chef d’orchestre** dans son menu ou utilise la palette. On peut aussi ouvrir **Automatisations → Orchestre**. Dans la [démo locale](/v2/?demo=1&vue=board&orchestre=1), choisis **Enregistrer**, puis **Préparer**. Recherche et Conception étudient la note ensemble, Rédaction reçoit leurs deux rapports et Qualité relit le texte produit.
+
+### Composer
+
+- Dans **Parcours**, choisis la source, le déclencheur et les critères. **Orchestre** propose les liens entre rôles. Le parcours existant reste intact jusqu’à l’enregistrement. **Revenir à une séquence** rétablit le mode classique dans le brouillon.
+- Clique sur un rôle pour choisir les livrables à lui transmettre. Les liens qui créeraient une boucle sont bloqués. **Équipe et dépendances** permet de réintroduire un rôle ou de rétablir les liens suggérés.
+- Le graphe groupe les rôles disponibles en vagues de un à quatre, dans la limite du parallélisme choisi. Le moteur commence par les chaînes restantes les plus longues. L’ordre des rôles départage les égalités. **Chemin critique** souligne une des chaînes les plus longues. La suggestion de capacité cherche le plus petit plafond donnant le minimum de vagues pour ces dépendances. La durée réelle dépend aussi des exécutants et des fournisseurs disponibles.
+- Le **budget d’essais** réserve de un à trois essais par rôle. Chaque rôle en reçoit un avant la distribution des reprises, dans le même ordre de priorité. Les essais inutilisés restent attachés à leur rôle. Les limites monétaires et règles d’approbation de l’organisation continuent de s’appliquer.
+
+### Exécuter
+
+Un déclenchement prépare toujours une décision humaine. Dans **Activité**, sélectionne un rôle pour consulter son document ou le livrable accepté. **Voir le texte exact** affiche l’entrée destinée à l’agent. Chaque rôle reçoit l’objectif, un extrait de la carte et les seuls rapports acceptés de ses dépendances directes, limités à 4 000 caractères chacun. Les analyses documentaires s’effectuent sans outils.
+
+**Par vague** demande un accord pour chaque groupe. **Parcours entier** demande une confirmation supplémentaire au départ. Le moteur n’avance que lorsque toutes les tâches de la vague ont réussi. **Suspendre la suite** laisse finir la mission déjà lancée et rend la décision à l’utilisateur pour les vagues restantes. En démo les résultats sont simulés immédiatement, ce qui ne laisse aucun délai pour intervenir entre deux vagues automatiques.
+
+### Exploitation et vérifications
+
+Le plan contient une propriété facultative `orchestre` avec `dependances`, `parallele`, `budget` et `autonomie`. Le serveur vérifie le graphe et recalcule les vagues. L’exécution fige le plan et retourne sa progression dans `orchestration`. Le POST de l’API d’automatisation accepte `approuver_vague` avec `id`, `version` et le booléen `continu`, ou `suspendre_suite` avec `id` et `version`. La file transactionnelle `board.orchestre` assure la reprise et rejette les versions périmées. Chaque départ revérifie la source et ses dépendances. Un blocage de la poursuite automatique rend la main à l’utilisateur.
+
+SQLite ajoute la colonne `board_automatisations.orchestre` au démarrage. Pour PostgreSQL, exécuter `python3 -m controle_pg preparer` depuis `services/controle_pg`. Mettre à jour le serveur, les exécutants et le Board ensemble. Les anciens parcours gardent leur séquence et leur mode d’approbation.
+
+Depuis la racine, lancer `python3 -m unittest discover -s tests -p 'test_*orchestre.py'`. Depuis `studio/board-v2`, exécuter `npm run build`, `npm test`, puis `npx playwright test automatisations.spec.ts orchestre.spec.ts`. Avec Node 24, `python3 scripts/verifier_orchestre.py` compare les calculs Python et TypeScript à une référence indépendante sur les 65 536 graphes des quatre rôles dans un ordre fixe, pour les quatre plafonds et les neuf budgets possibles en mode par vague.
+
 ## Fiches de cartes
 
 Dans la [démo du Board](/v2/?demo=1&vue=board&carte=BO-demo-note), la **Note de cadrage** est déjà sélectionnée. Choisis **Fiche**, utilise le menu de la carte ou appuie sur `Ctrl/Cmd + Entrée` depuis le canevas.

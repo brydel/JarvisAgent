@@ -1,44 +1,38 @@
-import { useEffect, useState } from "react";
 import { CheckCheck, ChevronDown, ClipboardCheck, FileCheck, History } from "lucide-react";
 import type { Source } from "../api";
 import type { ExecutionAuto } from "./types";
 import { ETATS, Parcours, ROLES } from "./Parcours";
+import { type ExecutionOrchestre, Rapport, SuiviOrchestre } from "./SuiviOrchestre";
 
 const date = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
-function Rapport({ source, id }: { source: Source; id: string }) {
-  const [rapport, afficher] = useState("Lecture du livrable…");
-  useEffect(() => {
-    const controle = new AbortController();
-    void source.inspection(id, controle.signal).then(m => {
-      if (controle.signal.aborted) return;
-      const texte = m.artefacts.find(a => a.revue === "acceptee")?.contenu;
-      afficher(texte || "Le livrable n’est pas disponible.");
-    }, () => { if (!controle.signal.aborted) afficher("Le livrable est indisponible. Consulte la carte de mission."); });
-    return () => controle.abort();
-  }, [source, id]);
-  return <pre className="ra-document" tabIndex={0}>{rapport}</pre>;
+function orchestree(e: ExecutionAuto): e is ExecutionOrchestre {
+  return !!(e.orchestration && e.plan.orchestre);
 }
 
-export function Suivi({ source, executions, selection, choisir }: {
+export function Suivi({ source, executions, selection, choisir, titres }: {
   source: Source; executions: ExecutionAuto[]; selection?: ExecutionAuto; choisir(id: string): void;
+  titres?: ReadonlyMap<string, string>;
 }) {
   if (!selection) return <div className="ra-vide"><History size={28}/><strong>Aucune exécution</strong>
     <p>Prépare un parcours pour suivre chaque validation et retrouver les livrables ici.</p></div>;
   const e = selection, validation = e.statut === "validation", fin = e.statut === "terminee";
+  const recentes = <label className="cx-champ">
+    <span>Exécutions récentes</span>
+    <span className="cx-valeur"><History size={16}/>
+      <select value={e.id} onChange={ev => choisir(ev.target.value)} aria-label="Exécutions récentes">
+        {executions.map(item => <option key={item.id} value={item.id}>
+          {item.plan.nom} · {ETATS[item.statut]} · {date.format(item.cree * 1000)}</option>)}
+      </select><ChevronDown size={15}/>
+    </span>
+  </label>;
+  if (orchestree(e)) return <SuiviOrchestre key={e.id + "-" + e.etape} source={source} execution={e}
+    titre={titres?.get(e.plan.source_id) ?? e.plan.source_id}>{recentes}</SuiviOrchestre>;
   const role = ROLES[e.plan.roles[e.etape]!], dernier = e.missions.at(-1);
   const Icone = validation ? ClipboardCheck : fin ? CheckCheck : FileCheck;
   return <div className="ra-corps ra-suivi">
     <div className="ra-gauche">
-      <label className="cx-champ">
-        <span>Exécutions récentes</span>
-        <span className="cx-valeur"><History size={16}/>
-          <select value={e.id} onChange={ev => choisir(ev.target.value)} aria-label="Exécutions récentes">
-            {executions.map(item => <option key={item.id} value={item.id}>
-              {item.plan.nom} · {ETATS[item.statut]} · {date.format(item.cree * 1000)}</option>)}
-          </select><ChevronDown size={15}/>
-        </span>
-      </label>
+      {recentes}
       <Parcours roles={e.plan.roles} execution={e}/>
     </div>
     <div className="ra-lecture" key={e.id + "-" + e.version}>
@@ -55,7 +49,7 @@ export function Suivi({ source, executions, selection, choisir }: {
           "Un agent documentaire sans outil sera sollicité. Cette étape peut consommer ton budget."}</p>
       </>}
       {e.statut === "en_cours" && <p>La mission est confiée au moteur. Tu peux fermer cette fenêtre et suivre la carte sur le Board.</p>}
-      {fin && dernier && <><p>Dernier livrable accepté</p><Rapport source={source} id={dernier}/></>}
+      {fin && dernier && <><p>Dernier livrable accepté</p><Rapport source={source} id={dernier} role={e.plan.roles[e.etape]!}/></>}
       {!fin && !validation && <p>{e.plan.nom}</p>}
       {e.missions.length > 0 && <details className="ra-identifiants">
         <summary>Missions du parcours ({e.missions.length})</summary>
