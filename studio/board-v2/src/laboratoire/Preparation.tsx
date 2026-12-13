@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, EyeOff, FlaskConical, LockKeyhole, Plus, Search, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, EyeOff, FileText, FlaskConical, LockKeyhole, Plus, Search, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Source } from "../api";
 import { reference } from "../automatisations/atelier-moteur";
@@ -7,6 +7,7 @@ import { ROLES } from "../automatisations/Parcours";
 import { EQUIPE } from "../automatisations/strategie";
 import type { Competence, PassageMemoire, RoleAuto, VersionAtelier } from "../automatisations/types";
 import { operation } from "../conversations/texte";
+import { ChoisirCarte, SEUIL_RECHERCHE } from "../relations/ChoisirCarte";
 import type { ObjetBoard } from "../types";
 import { FOURNISSEURS, lettres } from "./affichage";
 import { experience } from "./conseils";
@@ -178,6 +179,10 @@ export function Preparation(p: Props) {
   function modifier() {
     confirmer(false); marquer(true); p.modifie(true); alerter("");
   }
+  function changerSource(nouvelle: string) {
+    if (nouvelle === id) return;
+    selectionner(nouvelle); choisir([]); modifier();
+  }
   function retour() {
     p.effacerErreur();
     if (bilan) { montrer(undefined); accepter(false); alerter(""); return; }
@@ -243,7 +248,11 @@ export function Preparation(p: Props) {
         {horsLigne && <p className="rlab-prive"><LockKeyhole size={15}/>
           {!connecte ? "Aucune connexion disponible. " : !p.sources.length ? "Aucune carte source. " : ""}
           Les textes restent dans cet onglet. Fermer le laboratoire les efface.</p>}
-        <fieldset disabled={enCours} className="at-champs rlab-formulaire" onChange={modifier}
+        <fieldset disabled={enCours} className="at-champs rlab-formulaire"
+          onChange={e => {
+            // La simple recherche dans le sélecteur de cartes ne modifie pas l’essai.
+            if (e.target instanceof Element && !e.target.closest(".cx-recherche")) modifier();
+          }}
           onPaste={e => {
             const champ = e.target;
             if (!(champ instanceof HTMLTextAreaElement || champ instanceof HTMLInputElement) || champ.maxLength < 0) return;
@@ -256,13 +265,15 @@ export function Preparation(p: Props) {
           }}>
           <div className="rlab-grille">
             <div className="at-champs">
-              {!horsLigne && <label>Carte source<select aria-label="Carte source" value={id} onChange={e => {
-                selectionner(e.target.value); choisir([]);
-              }}>
+              {!horsLigne && (p.sources.length > SEUIL_RECHERCHE ?
+                <ChoisirCarte nom="Carte source" valeur={id} vide={id ? "Carte indisponible" : "Choisir une carte"}
+                  cartes={p.sources} etiquettes={p.titres} obligatoire desactive={enCours} icone={<FileText size={16}/>}
+                  indisponible={o => o.verrouille ? "Verrouillée" : ""} changer={changerSource}/> :
+                <label>Carte source<select aria-label="Carte source" value={id} onChange={e => changerSource(e.target.value)}>
                 {!actuelle && <option value={id} disabled>Carte indisponible</option>}
                 {p.sources.map(o => <option key={o.id} value={o.id} disabled={!!o.verrouille}>
                   {p.titres.get(o.id)}{o.verrouille ? " · Verrouillée" : ""}</option>)}
-              </select></label>}
+              </select></label>)}
               <label>Objectif commun<input aria-label="Objectif commun" value={objectif} maxLength={160}
                 placeholder="Ex. Résumer les décisions de lancement" onChange={e => rediger({ objectif: e.target.value, attendus })}/></label>
               <label><span>Critères de réussite<small>{plan.attendus.length} / 8</small></span>

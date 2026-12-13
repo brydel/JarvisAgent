@@ -283,6 +283,9 @@ alors que le document indique 12 500 $ CA. **Voir les preuves** permet de relire
 2. Pour faire travailler des agents, conserve la carte du projet, fixe un objectif commun et indique un à huit
    critères distincts, un par ligne. Ces critères restent dans le projet et sont exclus des documents des agents.
    Sélectionne jusqu’à trois passages de la mémoire. Les deux variantes reçoivent la même source et les mêmes passages.
+   Au-delà de 80 cartes admissibles, le champ **Carte source** ouvre une recherche par titre, type ou identifiant,
+   paginée par groupes de 20. Une correspondance exacte passe avant les résultats partiels. La touche Entrée
+   sélectionne le premier résultat s’il est disponible. Échap conserve la sélection actuelle.
 3. Choisis les fournisseurs, rôles, compétences et versions A et B. Pour mesurer l’effet d’une nouvelle consigne,
    garde le même fournisseur, le même rôle et la même compétence de base. Change uniquement la version.
 4. **Relire avant envoi** montre les deux documents et les connexions payantes. Vérifie les textes avant de

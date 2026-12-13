@@ -17,6 +17,7 @@ interface Props {
   icone: ReactNode;
   changer(v: string): void;
   desactive?: boolean;
+  obligatoire?: boolean;
   indisponible?(o: ObjetBoard): string;
   reglees?: Set<string>;
 }
@@ -36,20 +37,33 @@ export function ChoisirCarte(props: Props) {
   </div>;
 }
 
-function Recherche({ cartes, etiquettes, reglees, indisponible, changer, fermer, nom, valeur, vide }: Props & { fermer(): void }) {
+function Recherche({ cartes, etiquettes, reglees, obligatoire, indisponible, changer, fermer, nom, valeur, vide }: Props & { fermer(): void }) {
   const dialogue = useRef<HTMLDialogElement>(null);
   const champ = useRef<HTMLInputElement>(null);
   const liste = useRef<HTMLDivElement>(null);
   const [texte, rechercher] = useState("");
   const [page, tourner] = useState(0);
   const index = useMemo(() => {
-    const items = cartes.map(o => ({ o, cle: normaliser([etiquettes.get(o.id), o.id, LIBELLE_TYPE[o.type],
-      reglees?.has(o.id) ? "avec règle" : ""].join(" ")) }));
+    const items = cartes.map(o => {
+      const titre = normaliser(etiquettes.get(o.id) ?? "").replace(/\s+/g, " "), id = normaliser(o.id);
+      const cle = [titre, id, normaliser(LIBELLE_TYPE[o.type] ?? ""), reglees?.has(o.id) ? "avec regle" : ""].join(" ");
+      return { o, titre, id, cle };
+    });
     return reglees ? items.sort((a, b) => Number(reglees.has(b.o.id)) - Number(reglees.has(a.o.id))) : items;
   }, [cartes, etiquettes, reglees]);
   const resultats = useMemo(() => {
-    const mots = normaliser(texte).split(/\s+/);
-    return texte ? index.filter(item => mots.every(mot => item.cle.includes(mot))) : index;
+    const requete = normaliser(texte).replace(/\s+/g, " ");
+    if (!requete) return index;
+    const mots = requete.split(" ");
+    // Entrée retient le premier résultat. « Carte 996 » doit précéder « Carte 2996 »,
+    // en conservant l’ordre du projet entre les correspondances de même qualité.
+    const exacts: typeof index = [], debuts: typeof index = [], autres: typeof index = [];
+    for (const item of index) {
+      if (item.id === requete || item.titre === requete) exacts.push(item);
+      else if (item.titre.startsWith(requete) || item.id.startsWith(requete)) debuts.push(item);
+      else if (mots.every(mot => item.cle.includes(mot))) autres.push(item);
+    }
+    return [...exacts, ...debuts, ...autres];
   }, [texte, index]);
   const pages = Math.ceil(resultats.length / PAGE);
   const position = Math.max(0, Math.min(page, pages - 1));
@@ -76,7 +90,11 @@ function Recherche({ cartes, etiquettes, reglees, indisponible, changer, fermer,
       if (!["ArrowDown", "ArrowUp", "Enter"].includes(e.key)) return;
       const choix = Array.from(liste.current!.querySelectorAll<HTMLButtonElement>("button:enabled"));
       if (e.key === "Enter") {
-        if (e.target === champ.current && texte.trim()) { e.preventDefault(); choix[0]?.click(); }
+        if (e.target === champ.current && texte.trim()) {
+          e.preventDefault();
+          // Si le premier résultat est verrouillé, ne pas choisir une autre carte à sa place.
+          liste.current!.querySelector<HTMLButtonElement>("button")?.click();
+        }
         return;
       }
       e.preventDefault();
@@ -88,7 +106,7 @@ function Recherche({ cartes, etiquettes, reglees, indisponible, changer, fermer,
     <label><Search size={16} aria-hidden/><input type="search" ref={champ} placeholder="Titre, type ou identifiant"
       aria-label="Rechercher une carte" value={texte} onChange={e => { rechercher(e.target.value); tourner(0); }}/></label>
     <div ref={liste} className="cx-liste">
-      {!texte && position === 0 && !reglees && <button type="button" onClick={() => choisir("")}>{vide}</button>}
+      {!texte && position === 0 && !reglees && !obligatoire && <button type="button" onClick={() => choisir("")}>{vide}</button>}
       {!resultats.length && <p>Aucune carte trouvée.</p>}
       {resultats.slice(debut, debut + PAGE).map(({ o }) => {
         const motif = indisponible?.(o);

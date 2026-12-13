@@ -437,3 +437,34 @@ test("Refuser un collage trop long préserve le texte et avertit au lieu de le c
   await expect(d.getByRole("img", { name: "4 critères étayés sur 4" })).toHaveCount(2);
   expect(traces).toEqual({ appels: [], erreurs: [], fuites: [] });
 });
+
+test("Un millier de cartes, vingt résultats et la correspondance exacte en premier au clavier", async ({ page }) => {
+  const traces = surveiller(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(demo + "&charge=1000");
+  const d = labo(page);
+  await bouton(d, "Nouvel essai").click();
+  const source = bouton(d, "Carte source");
+  await expect(d.locator("select[aria-label='Carte source']")).toHaveCount(0);
+  await source.click();
+  const recherche = page.getByRole("dialog", { name: "Carte source", exact: true });
+  const filtre = recherche.getByRole("searchbox", { name: "Rechercher une carte" });
+  const lignes = recherche.locator(".cx-liste button");
+  await expect(lignes).toHaveCount(20);
+  await bouton(recherche, "Page suivante").click();
+  await expect(recherche.getByRole("status")).toHaveText(/^21–40 sur/);
+  await filtre.fill("càrte   96");
+  await expect(lignes.first()).toHaveText("Carte 96Note");
+  await expect(lignes.nth(1)).toBeVisible();
+  await filtre.press("Enter");
+  await expect(recherche).toBeHidden();
+  await expect(source).toHaveText("Carte 96");
+  await source.click();
+  await filtre.fill("bo-charge996");
+  await expect(lignes).toHaveCount(1);
+  await filtre.press("Escape");
+  await expect(recherche).toBeHidden();
+  await expect(source).toHaveText("Carte 96");
+  await dimensions(page);
+  expect(traces).toEqual({ appels: [], erreurs: [], fuites: [] });
+});
