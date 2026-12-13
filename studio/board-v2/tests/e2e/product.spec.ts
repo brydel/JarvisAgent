@@ -35,7 +35,7 @@ for (const [name, width, height] of [["desktop", 1440, 1000], ["mobile", 390, 84
 test("intention pre-remplie, sans lancement implicite", async ({ page }) => {
   await page.goto("/v2/?demo=1&vue=accueil");
   await page.locator(".p-intents button").first().click();
-  await expect(page.locator('input[name="objectif"]')).toHaveValue(/comprendre un sujet/);
+  await expect(page.getByRole("dialog").getByRole("textbox", { name: /Objectif/ })).toHaveValue(/comprendre un sujet/);
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).not.toBeVisible();

@@ -41,6 +41,20 @@ La commande `jarvis mission studio` ouvre l’accueil de Roseline dans la sessio
 
 Après compilation, `npx playwright test navigation.spec.ts decisions-projet.spec.ts` vérifie notamment la navigation sans rechargement, le retour au Board, la séparation des demandes et les écrans étroits. Exécuter `npx playwright test references.spec.ts` dans une session de test neuve, car son premier parcours vérifie que la bibliothèque est vide.
 
+## Du canevas à la mission
+
+1. **Poser une idée.** Double-clique sur le fond libre avec l’outil de sélection ou choisis **Saisie** dans la barre d’ajout. Choisis Note, Pense-bête ou Texte libre. **Poser** ou `Ctrl/Cmd + Entrée` crée une carte sans analyse automatique. Échap abandonne la saisie. Une création peut être annulée.
+2. **Organiser le travail.** Utilise le lasso ou le clic avec `Ctrl/Cmd` pour sélectionner plusieurs cartes. Le groupe et le contenu mobile des cadres se déplacent ensemble. Maintiens Alt pour écarter temporairement les guides magnétiques. Un geste compte pour une seule opération dans l’historique.
+3. **Préparer le brief.** Choisis **Mission** dans les actions de la sélection. Tu peux aussi ouvrir **Lancer une mission** et rechercher une carte avec **Ajouter une source**, y compris sur téléphone. Le dialogue permet de réunir jusqu’à 12 cartes du même projet. Le crayon permet de corriger le titre et l’extrait transmis sans modifier l’original. Retirer une source du brief conserve la carte sur le Board.
+4. **Vérifier et lancer.** Rédige l’objectif ou pars d’une synthèse, d’un plan d’action ou d’une relecture. **Réglages** donne accès au fournisseur et à la priorité. **Voir le contexte transmis** montre le texte qui accompagnera l’objectif. Vérifie les noms, les extraits et les données sensibles. Les pièces jointes restent sur le Board. Pour une image, le nom et une éventuelle description peuvent figurer dans le contexte.
+5. **Retrouver les sources.** Depuis la carte créée, ouvre **Détails** puis **Sources du brief**. Ces liens de provenance sont modifiables. Ils permettent de revenir aux cartes sans réinjecter leur contenu dans une autre analyse. Renommer, supprimer ou changer le type du lien le retire de cette liste.
+
+Sur `/v2/?demo=1&vue=board`, la simulation dépose une note et ses liens en mémoire. Elle ne contacte aucun fournisseur et disparaît au rechargement. En session authentifiée, confirmer envoie l’objectif et le contexte à une mission d’analyse L1 sans outils. Le fournisseur peut recevoir ces textes. Les limites sont de 500 caractères pour l’objectif, 100 pour chaque titre, 1 200 par extrait et 20 000 pour le contexte complet.
+
+`POST /api/v2/missions` contrôle l’organisation, le projet et la version des sources, puis crée la mission, sa carte et ses liens dans la même transaction. Si une carte a changé, retire-la et ajoute-la à nouveau pour la relire. En cas de réponse perdue, réessaie dans le même dialogue sans modifier la demande. Le serveur reconnaît la clé d’opération et retourne le premier résultat. Fermer le dialogue ou changer la demande permet un nouveau lancement.
+
+Après compilation, `npx playwright test capture-rapide.spec.ts brief-selection.spec.ts canevas.spec.ts` vérifie les gestes, le dialogue et la persistance dans un serveur de test isolé. Pour mesurer la fluidité sur la scène de démonstration, exécuter `npx playwright test /perf.spec.ts` séparément.
+
 ## Autres vues
 
 - Ouvrir : `jarvis mission studio` (affiche le lien V2), ou `/v2/?demo=1` pour les données fictives signalées « DÉMO ».

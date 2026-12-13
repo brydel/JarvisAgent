@@ -2,7 +2,7 @@ import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { useStore } from "@xyflow/react";
 import {
   ChevronDown, ClipboardPaste, Ellipsis, File, Grid3x3, ListFilter, Image as IconeImage,
-  Folder, Link2, Maximize, Minus, Mic, Plus, Presentation, Rocket, Type, Upload, Video,
+  Folder, Link2, Maximize, Minus, Mic, PenLine, Plus, Presentation, Rocket, Type, Upload, Video,
 } from "lucide-react";
 import { BoutonCommande, useCommandes } from "../commandes/react";
 
@@ -81,12 +81,15 @@ const AJOUTS: [string, string, typeof Plus, boolean][] = [
   ["ajouter.audio", "Audio", Mic, true], ["ajouter.document", "Document", File, true], ["ajouter.dossier", "Dossier", Folder, true],
 ];
 
-export const BarreAjout = memo(function BarreAjout() {
+export const BarreAjout = memo(function BarreAjout({ saisir }: { saisir: () => void }) {
   const { executer } = useCommandes();
   return (
     <div className="outils nodrag nopan" role="toolbar" aria-label="Ajouter au Board" aria-orientation="vertical">
       <button type="button" className="ajouter" onClick={() => executer("ajouter.note", "bouton", { selection: [] })} title="Ajouter une note (Maj+N)">
         <span><Plus size={16} /></span>Ajouter
+      </button>
+      <button type="button" onClick={saisir} aria-label="Saisie rapide" title="Saisie rapide · double-clic sur une zone libre du canevas">
+        <PenLine aria-hidden />Saisie
       </button>
       {AJOUTS.map(([id, nom, Icone, secondaire]) => (
         <button key={id} type="button" className={secondaire ? "secondaire" : undefined} onClick={() => executer(id, "bouton", { selection: [] })}>

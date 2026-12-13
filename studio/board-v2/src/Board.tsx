@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useReactFlow, type Edge, type Node } from "@xyflow/react";
 import type { Source } from "./api";
+import { MAX_SOURCES, placerMission, sourceBrief, type SourceBrief } from "./board/brief";
 import { Canevas } from "./board/Canevas";
 import { genererCharge, lireUrl } from "./board/noeuds";
 import { useClavier } from "./board/useClavier";
@@ -17,7 +18,7 @@ import { ActiviteDirecte } from "./components/ActiviteDirecte";
 import { CommunauteAgents } from "./components/CommunauteAgents";
 import { ConnexionsAgents } from "./components/ConnexionsAgents";
 import { DecisionsProjet, useDecisionsProjet } from "./product/DecisionsProjet";
-import { BarreAjout, BarreHaut, FILTRES, SaisieUrl, SousBarre, type Filtre } from "./components/Coque";
+import { BarreHaut, FILTRES, SaisieUrl, SousBarre, type Filtre } from "./components/Coque";
 import { DialogueMission, type DemandeMission } from "./components/DialogueMission";
 import { Panneau } from "./components/Panneau";
 import { RuntimeAgents } from "./components/RuntimeAgents";
@@ -42,7 +43,9 @@ export function Board({ source, charge }: Props) {
   const [filtre, setFiltre] = useState<Filtre>(initial.filtre);
   const [prio, setPrio] = useState(initial.priorite);
   const [recherche, setRecherche] = useState(initial.q);
-  const [dialogueMission, setDialogueMission] = useState(false);
+  const [dialogueMission, setDialogueMission] = useState<SourceBrief[] | null>(null);
+  // Conserver la position d'une tentative dont la réponse a pu être perdue.
+  const tentative = useRef<{ operation: string; x: number; y: number } | null>(null);
   const [selection, setSelection] = useState<string[]>([]);
   const [saisieUrl, setSaisieUrl] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -99,7 +102,14 @@ export function Board({ source, charge }: Props) {
   const ingestion = useIngestion(source, file, lireServices);
   const b = useServices({
     source, store, file, sync, creerObjet, rf, historique: registre.historique, toast,
-    ouvrirMission: () => setDialogueMission(true), saisirLien: () => setSaisieUrl(true),
+    ouvrirMission: (cartes = []) => {
+      if (cartes.length > MAX_SOURCES) {
+        toast("Sélectionne au maximum " + MAX_SOURCES + " sources pour une mission");
+        return;
+      }
+      setDialogueMission(cartes.map(sourceBrief));
+    },
+    saisirLien: () => setSaisieUrl(true),
     choisirFichiers: ingestion.choisirFichiers, collerPressePapiers: ingestion.collerPressePapiers,
     viserSelection: (ids) => { aSelectionner.current = new Set(ids); },
   });
@@ -146,13 +156,26 @@ export function Board({ source, charge }: Props) {
   }), [b]);
 
   const lancerMission = useCallback(async (d: DemandeMission) => {
-    const p = b.centreVue();
-    const id = await source.lancerMission(d, p.x, p.y);  // une erreur reste affichée dans le dialogue
-    toast(source.demo ? "Mode démo : aucune mission réelle n'est lancée" : "Mission créée : un exécutant va la prendre en charge");
+    await file.repos();
+    const ids = d.sources?.map(s => s.id) ?? [];
+    const centre = b.centreVue();
+    if (!tentative.current || tentative.current.operation !== d.operation_id) {
+      const cartes = ids.map(id => b.objet(id)).filter((o): o is ObjetBoard => Boolean(o));
+      const p = ids.length ? placerMission(cartes, store.lire().objets, { x: centre.x + 200, y: centre.y + 150 }) : centre;
+      tentative.current = { operation: d.operation_id, ...p };
+    }
+    const { x, y } = tentative.current;
+    const id = await source.lancerMission(d, x, y);
+    tentative.current = null;
+    setFiltre("tous");
+    setPrio("");
+    setRecherche("");
+    ui.definir({ outil: "selection", focus: null, edition: null, liaison: null });
     aSelectionner.current = new Set([id]);
-    await sync.lireMaintenant([id]);
-    b.selectionner([id]);
-  }, [source, b, sync, toast]);
+    await sync.lireMaintenant([id, ...ids]);
+    if (b.objet(id)) b.allerA(id);
+    toast(source.demo ? "Simulation ajoutée au Board. Aucun agent lancé." : "Mission créée. Suis son avancement sur la carte.");
+  }, [source, file, store, b, sync, toast]);
 
   const compteurs = useMemo(() => {
     const c = Object.fromEntries(FILTRES.map((f) => [f.cle, 0])) as Record<Filtre, number>;
@@ -190,6 +213,9 @@ export function Board({ source, charge }: Props) {
 
   /* ------------------------------------------------------------ rendu ------------------------------------ */
   const selectionne = objetsSelectionnes.length === 1 ? objetsSelectionnes[0]! : null;
+  const inspecterCarte = useCallback((id: string) => {
+    setFiltre("tous"); setPrio(""); setRecherche(""); b.allerA(id);
+  }, [b]);
   const vide = etat && !etat.objets.length;
   const immersif = zen || presentation;
 
@@ -199,7 +225,7 @@ export function Board({ source, charge }: Props) {
         <div className={`app${source.demo ? "" : " avec-activite"}${zen ? " zen" : ""}${presentation ? " presentation" : ""}${objetsSelectionnes.length ? " a-selection" : ""}`}>
           {!immersif && <BarreHaut source={source} espaces={espaces} recherche={recherche} setRecherche={setRecherche}
             decisions={decisions.length > 0 && <DecisionsProjet decisions={decisions}
-              inspecter={id => { setFiltre("tous"); setPrio(""); setRecherche(""); b.allerA(id); }}/>}/>}
+              inspecter={inspecterCarte}/>}/>}
           {!immersif && (
             <SousBarre compteurs={compteurs} filtre={filtre} setFiltre={setFiltre} priorite={prio} setPriorite={setPrio}
               communaute={<><CommunauteAgents source={source}/><ConnexionsAgents source={source}/><RuntimeAgents source={source}/></>} />
@@ -214,7 +240,6 @@ export function Board({ source, charge }: Props) {
             <Canevas source={source} etat={etat} b={b} filtre={filtre} priorite={prio} recherche={recherche}
               selection={objetsSelectionnes} setSelection={setSelection} aSelectionner={aSelectionner}
               deposer={(transfert, ou) => void ingestion.ingerer(depuisTransfert(transfert), ou)}>
-              {!immersif && <BarreAjout />}
               {saisieUrl && <SaisieUrl fermer={() => setSaisieUrl(false)} valider={(u) => { setSaisieUrl(false); void ingestion.ingerer(depuisTexte(u).length ? depuisTexte(u) : [{ sorte: "url", url: u }]); }} />}
               {vide && !immersif && (
                 <div className="etat-vide">
@@ -238,7 +263,7 @@ export function Board({ source, charge }: Props) {
               }} />
             </Canevas>
             {!immersif && (
-              <Panneau source={source} objet={selectionne} objets={etat?.objets ?? []} evenements={evenements} approbations={demandes} tick={tick}
+              <Panneau source={source} objet={selectionne} liens={etat?.liens} inspecterCarte={inspecterCarte} objets={etat?.objets ?? []} evenements={evenements} approbations={demandes} tick={tick}
                 priorite={actions.priorite} modifierMeta={(o, meta) => void b.modifier([{ id: o.id, champs: { meta } }], "Étiquettes")}
                 decider={async (id, accord) => {
                   await source.decider(id, accord);
@@ -272,7 +297,8 @@ export function Board({ source, charge }: Props) {
           </div>
         </div>
         {paletteOuverte && <Palette fermer={() => ui.definir({ palette: false })} />}
-        <DialogueMission ouvert={dialogueMission} demo={source.demo} fermer={() => setDialogueMission(false)} lancer={lancerMission} />
+        <DialogueMission ouvert={dialogueMission !== null} selection={dialogueMission ?? undefined} objets={etat?.objets}
+          demo={source.demo} fermer={() => setDialogueMission(null)} lancer={lancerMission} />
         {visionneuse && (
           <div className="visionneuse" role="dialog" aria-label={visionneuse.titre || "Image"} onClick={() => setVisionneuse(null)}
             onKeyDown={(e) => e.key === "Escape" && setVisionneuse(null)}>

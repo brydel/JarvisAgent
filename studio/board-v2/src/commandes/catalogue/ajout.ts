@@ -1,5 +1,6 @@
 // Ajouter au Board : note, lien, fichiers, dossier, presse-papiers, mission. Mêmes actions que la barre d'ajout.
-import { ClipboardPaste, File, Folder, Image as IconeImage, Link2, Mic, NotebookPen, Target, Upload, Video } from "lucide-react";
+import { ClipboardPaste, File, Folder, Image as IconeImage, Link2, Mic, NotebookPen, Orbit, Target, Upload, Video } from "lucide-react";
+import { MAX_SOURCES } from "../../board/brief";
 import { enLecture, raisonLecture, type ContexteBoard } from "../contexte";
 import type { Commande, Icone } from "../types";
 
@@ -34,6 +35,13 @@ export const commandesAjout: Commande<ContexteBoard>[] = [
     } },
   { id: "ajouter.pressePapiers", libelle: "Coller le presse-papiers", icone: ClipboardPaste, categorie: "Ajouter", niveau: "ecriture",
     motsCles: "image texte lien", disponible: (c) => !enLecture(c), raison: raisonLecture, executer: (c) => c.b.collerPressePapiers() },
+  { id: "mission.selection", libelle: "Préparer une mission avec la sélection", icone: Orbit, categorie: "Carte",
+    niveau: "lecture", emplacements: ["menu", "flottante"], motsCles: "agent brief sources contexte synthèse",
+    concerne: (c) => !c.lien && c.selection.length > 0,
+    disponible: (c) => !enLecture(c) && !c.lien && c.selection.length > 0 && c.selection.length <= MAX_SOURCES,
+    raison: (c) => raisonLecture(c) ?? (c.selection.length > MAX_SOURCES
+      ? "Choisis au maximum " + MAX_SOURCES + " sources pour une mission" : "Sélectionne au moins une carte du Board"),
+    executer: (c) => c.b.ouvrirMission(c.selection) },
   { id: "mission.lancer", libelle: "Lancer une mission…", icone: Target, raccourci: "mod+shift+m", categorie: "Ajouter", niveau: "ecriture",
-    motsCles: "agent objectif travail", disponible: (c) => !enLecture(c), raison: raisonLecture, executer: (c) => c.b.ouvrirMission() },
+    motsCles: "agent objectif travail", disponible: (c) => !enLecture(c), raison: raisonLecture, executer: (c) => c.b.ouvrirMission(c.selection) },
 ];

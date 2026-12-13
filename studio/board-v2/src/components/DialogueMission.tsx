@@ -1,8 +1,11 @@
-import { MENTION_DEMO } from "../lib/format";
-import { useEffect, useId, useRef, useState } from "react";
-import { motion } from "motion/react";
-import { Loader, ShieldCheck, X } from "lucide-react";
-import type { Priorite } from "../types";
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  ArrowUpRight, BookOpen, CalendarRange, ChevronDown, Eye, FileText, Image, Layers, Link2,
+  ListChecks, Loader, Orbit, Pencil, ShieldCheck, SlidersHorizontal, X,
+} from "lucide-react";
+import { composerContexte, type SourceBrief } from "../board/brief";
+import { ChoixSource } from "./ChoixSource";
+import type { ObjetBoard, Priorite } from "../types";
 import "../styles/dialogue-mission.css";
 
 export interface DemandeMission {
@@ -10,145 +13,205 @@ export interface DemandeMission {
   contexte: string;
   fournisseur: "auto" | "claude" | "codex";
   priorite: Exclude<Priorite, "">;
+  sources?: Pick<SourceBrief, "id" | "version">[];
+  operation_id: string;
 }
 
 interface Props {
   ouvert: boolean;
   initialObjectif?: string;
+  selection?: SourceBrief[];
+  objets?: ObjetBoard[];
   demo: boolean;
   fermer: () => void;
   lancer: (d: DemandeMission) => Promise<void>;
 }
 
-const OBJECTIF_MAX = 500;
-const CONTEXTE_MAX = 20_000;
-const FOURNISSEURS: { cle: DemandeMission["fournisseur"]; nom: string; aide: string }[] = [
-  { cle: "auto", nom: "Automatique", aide: "Le routeur choisit un fournisseur disponible et autorisé" },
-  { cle: "claude", nom: "Claude", aide: "Claude Code, avec ton abonnement" },
-  { cle: "codex", nom: "Codex", aide: "OpenAI Codex, avec ton abonnement" },
-];
+const MAX_CONTEXTE = 20_000;
+const FOURNISSEURS = [["auto", "Automatique"], ["claude", "Claude"], ["codex", "Codex"]] as const;
+const IDEES = [
+  [BookOpen, "Synthèse", "Résumer les idées clés et signaler les questions encore ouvertes."],
+  [CalendarRange, "Plan d’action", "Proposer un plan d’action en précisant les étapes, les dépendances et les points à valider."],
+  [ListChecks, "Relecture", "Repérer les incohérences et proposer des corrections par ordre de priorité."],
+] as const;
 
-/** Dialogue modal natif (<dialog> : focus piégé, Échap, retour du focus). La mission créée est une analyse L1. */
-export function DialogueMission({ ouvert, initialObjectif, demo, fermer, lancer }: Props) {
+function identifiant() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, "0")).join("");
+}
+
+function Extrait({ source, modifier, retirer }: {
+  source: SourceBrief; modifier: (champs: Partial<Pick<SourceBrief, "titre" | "extrait">>) => void; retirer: () => void;
+}) {
+  const [edition, editer] = useState(false);
+  const { titre, extrait, type, tronque } = source;
+  const Icone = type === "lien" ? Link2 : ["image", "capture", "video"].includes(type) ? Image : FileText;
+  return <li className="brief-source">
+    <div>
+      <span className="brief-type" data-type={type}><Icone size={17} aria-hidden/></span>
+      {edition ? <input aria-label="Titre transmis" maxLength={100} value={titre} placeholder="Sans titre"
+        onChange={e => modifier({ titre: e.target.value })} onKeyDown={e => { if (e.key === "Enter") e.preventDefault(); }}/> :
+        <strong title={titre}>{titre || "Sans titre"}</strong>}
+      <button type="button" className="brief-icone" aria-label={"Modifier l’extrait de " + titre} title="Modifier l’extrait"
+        aria-expanded={edition} onClick={() => editer(!edition)}><Pencil size={15}/></button>
+      <button type="button" className="brief-icone" aria-label={"Retirer " + titre} title="Retirer de la mission"
+        onClick={retirer}><X size={16}/></button>
+    </div>
+    {edition ? <textarea autoFocus maxLength={1200} rows={4} value={extrait} aria-label={"Extrait de " + titre}
+      onChange={e => modifier({ extrait: e.target.value })}/> : <p>{extrait || "Titre uniquement"}</p>}
+    {tronque && <small>Extrait raccourci</small>}
+  </li>;
+}
+
+/** La sélection est figée à l'ouverture. Aucune modification du brief ne réécrit les cartes sources. */
+export function DialogueMission({ ouvert, initialObjectif, selection, objets = [], demo, fermer, lancer }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
-  const champObjectif = useRef<HTMLInputElement>(null);
+  const champ = useRef<HTMLTextAreaElement>(null);
+  const resume = useRef<HTMLPreElement>(null);
+  const tentative = useRef<{ contenu: string; id: string } | null>(null);
+  const verrou = useRef(false);
   const id = useId();
   const [objectif, setObjectif] = useState("");
   const [contexte, setContexte] = useState("");
+  const [sources, modifier] = useState<SourceBrief[]>([]);
   const [fournisseur, setFournisseur] = useState<DemandeMission["fournisseur"]>("auto");
   const [priorite, setPriorite] = useState<DemandeMission["priorite"]>("P1");
+  const [apercu, voir] = useState(false);
   const [envoi, setEnvoi] = useState(false);
   const [erreur, setErreur] = useState("");
+  const avecSelection = Boolean(selection?.length);
+  useLayoutEffect(() => {
+    const d = ref.current!;
+    if (!ouvert) {
+      if (d.open) d.close();
+      return;
+    }
+    setObjectif(initialObjectif?.slice(0, 500) ?? "");
+    setContexte("");
+    setPriorite("P1");
+    setFournisseur("auto");
+    modifier(selection ?? []);
+    setErreur("");
+    voir(false);
+    tentative.current = null;
+    d.showModal();
+    champ.current?.focus({ preventScroll: true });
+    return () => d.close();
+  }, [ouvert, initialObjectif, selection]);
 
-  useEffect(() => {
-    const d = ref.current;
-    if (!d) return;
-    if (ouvert && !d.open) {
-      if (initialObjectif) setObjectif(initialObjectif.slice(0, OBJECTIF_MAX));
-      setErreur("");
-      d.showModal();
-      // showModal donne le focus au premier élément (le bouton Fermer) : on le place sur l'objectif
-      requestAnimationFrame(() => champObjectif.current?.focus());
-    } else if (!ouvert && d.open) d.close();
-  }, [ouvert, initialObjectif]);
+  useLayoutEffect(() => {
+    if (apercu) resume.current?.scrollIntoView({ block: "nearest" });
+  }, [apercu]);
 
-  const valide = objectif.trim().length > 0 && objectif.length <= OBJECTIF_MAX && contexte.length <= CONTEXTE_MAX;
-
+  const texte = composerContexte(contexte, sources);
+  const tropLong = texte.length > MAX_CONTEXTE;
+  const valide = objectif.trim().length > 0 && objectif.length <= 500 && !tropLong;
   const soumettre = async () => {
-    if (!valide || envoi) return;
+    if (!valide || verrou.current) return;
+    const demande = {
+      objectif: objectif.trim(), contexte: texte, fournisseur, priorite,
+      sources: sources.map(({ id, version }) => ({ id, version })),
+    };
+    // Réessayer après une coupure ne doit jamais lancer deux missions identiques.
+    const contenu = JSON.stringify(demande);
+    if (tentative.current?.contenu !== contenu) tentative.current = { contenu, id: identifiant() };
+    verrou.current = true;
     setEnvoi(true);
     setErreur("");
     try {
-      await lancer({ objectif: objectif.trim(), contexte: contexte.trim(), fournisseur, priorite });
-      setObjectif("");
-      setContexte("");
+      await lancer({ ...demande, operation_id: tentative.current.id });
       fermer();
     } catch (x) {
-      setErreur(x instanceof Error ? x.message : "La mission n'a pas pu être créée");
+      setErreur(x instanceof TypeError ? "Connexion interrompue. Réessaie ici sans modifier la mission pour éviter un doublon."
+        : x instanceof Error ? x.message : "La mission n’a pas pu être créée.");
     } finally {
+      verrou.current = false;
       setEnvoi(false);
     }
   };
 
-  return (
-    <dialog ref={ref} className="dialogue" aria-labelledby={`${id}-titre`} aria-describedby={`${id}-politique`}
-      onClose={fermer} onKeyDown={(e) => {
-        if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-          e.preventDefault();
-          soumettre();
-        }
-      }}>
-      {ouvert && (
-        <motion.form method="dialog" className="dialogue-carte" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-          onSubmit={(e) => {
-            e.preventDefault();
-            soumettre();
-          }}>
-          <header className="dialogue-tete">
-            <div>
-              <h2 id={`${id}-titre`}>Lancer une mission</h2>
-              <p>Jarvis prépare une analyse de cadrage et l'ajoute au Board</p>
-            </div>
-            <button type="button" className="icone-bouton" aria-label="Fermer" onClick={fermer}><X size={16} strokeWidth={1.5} /></button>
-          </header>
-
-          <div className="dialogue-corps">
-            <label className="champ-groupe">
-              <span className="champ-libelle">Objectif <span className="requis" aria-hidden="true">*</span></span>
-              <input ref={champObjectif} className="champ" name="objectif" required autoComplete="off" maxLength={OBJECTIF_MAX}
-                placeholder="Ex. : refondre l'accueil du Studio" value={objectif} onChange={(e) => setObjectif(e.target.value)}
-                aria-invalid={objectif.length > OBJECTIF_MAX} />
-              <span className="champ-aide compte">{objectif.length} / {OBJECTIF_MAX}</span>
+  return <dialog ref={ref} className="brief" data-selection={avecSelection || sources.length > 0} aria-labelledby={id + "-titre"}
+    aria-describedby={id + "-politique"} onPaste={e => e.stopPropagation()}
+    onCancel={e => { e.preventDefault(); if (!envoi) fermer(); }}
+    onKeyDown={e => {
+      e.stopPropagation();
+      if (!e.nativeEvent.isComposing && e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        void soumettre();
+      }
+    }}>
+    {ouvert && <form onSubmit={e => { e.preventDefault(); void soumettre(); }}>
+      <header className="brief-entete">
+        <span className="brief-signe"><Orbit size={24} aria-hidden/></span>
+        <h2 id={id + "-titre"}>{avecSelection ? "Préparer une mission" : "Lancer une mission"}</h2>
+        {demo && <span className="brief-demo">Démo</span>}
+        <button type="button" className="brief-icone" aria-label="Fermer" disabled={envoi} onClick={fermer}><X size={20}/></button>
+      </header>
+      <div className="brief-corps" inert={envoi}>
+        <div className="brief-grille">
+          <div className="brief-redaction">
+            <label>Objectif
+              <textarea ref={champ} rows={2} name="objectif" required autoComplete="off" maxLength={500}
+                placeholder="Quel résultat veux-tu obtenir ?" value={objectif} onChange={e => setObjectif(e.target.value)}/>
             </label>
-
-            <label className="champ-groupe">
-              <span className="champ-libelle">Contexte <span className="facultatif">facultatif</span></span>
-              <textarea className="champ zone" name="contexte" rows={5} maxLength={CONTEXTE_MAX} autoComplete="off"
-                placeholder="Compte rendu, cahier des charges ou notes"
-                value={contexte} onChange={(e) => setContexte(e.target.value)} />
-              <span className="champ-pied"><span className="champ-aide">Jarvis l'analyse, sans exécuter ce qu'il demande</span><span className="champ-aide compte">{contexte.length.toLocaleString("fr-FR")} / {CONTEXTE_MAX.toLocaleString("fr-FR")}</span></span>
+            {!objectif && <div className="brief-idees">
+              {IDEES.map(([Icone, nom, texte]) => <button key={nom} type="button" onClick={() => {
+                setObjectif(texte); champ.current?.focus(); champ.current?.select();
+              }}><Icone size={14} aria-hidden/>{nom}</button>)}
+            </div>}
+            <label>Contexte <span>Facultatif</span>
+              <textarea name="contexte" rows={4} maxLength={MAX_CONTEXTE} autoComplete="off"
+                placeholder="Précise le public, le format ou les contraintes à respecter…"
+                value={contexte} onChange={e => setContexte(e.target.value)}/>
             </label>
-
-            <div className="dialogue-ligne">
-              <fieldset className="segments">
-                <legend className="champ-libelle">Fournisseur</legend>
-                {FOURNISSEURS.map((f) => (
-                  <label key={f.cle} title={f.aide} className={fournisseur === f.cle ? "actif" : undefined}>
-                    <input type="radio" name="fournisseur" value={f.cle} checked={fournisseur === f.cle} onChange={() => setFournisseur(f.cle)} />
-                    {f.nom}
-                  </label>
-                ))}
+            <details className="brief-options" open={!avecSelection}>
+              <summary><SlidersHorizontal size={16} aria-hidden/>Réglages
+                <span>{FOURNISSEURS.find(([cle]) => cle === fournisseur)?.[1]} · {priorite}</span><ChevronDown size={15} aria-hidden/>
+              </summary>
+              <fieldset><legend>Fournisseur</legend>
+                {FOURNISSEURS.map(([cle, nom]) => <label key={cle}>
+                  <input type="radio" name="fournisseur" value={cle} checked={fournisseur === cle}
+                    onChange={() => setFournisseur(cle)}/>{nom}
+                </label>)}
               </fieldset>
-              <fieldset className="segments">
-                <legend className="champ-libelle">Priorité</legend>
-                {(["P1", "P2", "P3"] as const).map((p) => (
-                  <label key={p} className={priorite === p ? "actif" : undefined}>
-                    <input type="radio" name="priorite" value={p} checked={priorite === p} onChange={() => setPriorite(p)} />
-                    <span className={`badge-p ${p} doux`}>{p}</span>
-                  </label>
-                ))}
+              <fieldset><legend>Priorité</legend>
+                {(["P1", "P2", "P3"] as const).map(p => <label key={p}>
+                  <input type="radio" name="priorite" value={p} checked={priorite === p}
+                    onChange={() => setPriorite(p)}/>{p}
+                </label>)}
               </fieldset>
-            </div>
-
-            <p className="dialogue-politique" id={`${id}-politique`}>
-              <ShieldCheck size={16} strokeWidth={1.5} aria-hidden="true" />
-              <span>Mission de cadrage <b>L1</b> : analyse sans outils, aucun envoi, aucune publication, aucune dépense.
-                Toute action externe (L3/L4) demandera ton accord dans le panneau d'approbations.</span>
-            </p>
-            {demo && <p className="mention-demo" role="note">{MENTION_DEMO}</p>}
-            {erreur && <p className="dialogue-erreur" role="alert">{erreur}</p>}
+            </details>
           </div>
-
-          <footer className="dialogue-pied">
-            <span className="raccourci" aria-label="Raccourci : Ctrl + Entrée"><kbd className="touche">Ctrl</kbd><kbd className="touche">Entrée</kbd></span>
-            <button type="button" className="bouton" onClick={fermer}>Annuler</button>
-            <button type="submit" className="bouton primaire" disabled={!valide || envoi} aria-busy={envoi}>
-              {envoi ? <><Loader size={16} strokeWidth={1.5} className="tourne" /> Lancement…</> : <>Lancer la mission</>}
-            </button>
-          </footer>
-        </motion.form>
-      )}
-    </dialog>
-  );
+          {(avecSelection || objets.length > 0) && <section className="brief-sources" aria-label="Sources du Board">
+            {(avecSelection || sources.length > 0) && <>
+              <h3><Layers size={18} aria-hidden/>Sources du Board <span>{sources.length}</span></h3>
+              <p>Seuls les titres et les extraits retenus accompagnent la mission. Les fichiers restent sur le Board.</p>
+              {sources.length > 0 ? <ul>{sources.map(s => <Extrait key={s.id} source={s}
+                modifier={champs => modifier(liste => liste.map(x => x.id === s.id ? { ...x, ...champs } : x))}
+                retirer={() => modifier(liste => liste.filter(x => x.id !== s.id))}/>)}</ul> : <p>Aucune source retenue.</p>}
+            </>}
+            <ChoixSource objets={objets} sources={sources} ajouter={s => modifier(liste => [...liste, s])}/>
+          </section>}
+        </div>
+        <div className="brief-apercu">
+          <button type="button" aria-expanded={apercu} onClick={() => voir(!apercu)}>
+            <Eye size={16} aria-hidden/>{apercu ? "Masquer le contexte" : "Voir le contexte transmis"}
+            <span>{texte.length.toLocaleString("fr-FR")} / 20 000</span>
+          </button>
+          {apercu && <pre ref={resume} tabIndex={0}>{texte || "Aucun contexte ajouté."}</pre>}
+        </div>
+        <p className="brief-politique" id={id + "-politique"}><ShieldCheck size={17} aria-hidden/>
+          {demo ? "Simulation sur ce Board. Aucun agent ne sera lancé." :
+            "Analyse sans outils (L1). Le fournisseur reçoit l’objectif et le contexte ci-dessus."}</p>
+      </div>
+      {(erreur || tropLong) && <p className="brief-erreur" role="alert">{tropLong ? "Raccourcis le contexte ou retire un extrait pour rester sous 20 000 caractères." : erreur}</p>}
+      <footer className="brief-pied">
+        <span>{navigator.platform.includes("Mac") ? "⌘" : "Ctrl"} + Entrée</span>
+        <button type="button" onClick={fermer} disabled={envoi}>Annuler</button>
+        <button type="submit" disabled={!valide || envoi} aria-busy={envoi}>
+          {envoi ? <Loader size={16} className="tourne" aria-hidden/> : <ArrowUpRight size={17} aria-hidden/>}
+          {envoi ? "Création…" : demo ? "Simuler la mission" : "Lancer la mission"}
+        </button>
+      </footer>
+    </form>}
+  </dialog>;
 }

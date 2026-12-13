@@ -2,6 +2,7 @@
 // gomme) + style du tracé + annuler / rétablir + palette. Chaque bouton est une commande du registre : libellé,
 // raccourci (affiché dans l'info-bulle et en exposant) et état viennent de là. Flèches ← → : bouton suivant.
 import { memo, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useLoupeOnglets } from "../ui/react-bits/useLoupeOnglets";
 import { Command } from "lucide-react";
 import { OUTILS } from "../commandes/catalogue/outils";
 import { BoutonCommande, useCommandes } from "../commandes/react";
@@ -54,6 +55,8 @@ function Style() {
 
 export const BarreModes = memo(function BarreModes() {
   const { executer } = useCommandes();
+  const barre = useRef<HTMLDivElement>(null);
+  useLoupeOnglets(barre);
   const outil = useUi((e) => e.outil);
   const dessin = outil === "crayon" || outil === "surligneur" || outil === "fleche" || outil === "rectangle" || outil === "ellipse" || outil === "losange" || outil === "adhesif";
   const naviguer = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -66,7 +69,7 @@ export const BarreModes = memo(function BarreModes() {
     boutons[(i + (e.key === "ArrowRight" ? 1 : -1) + boutons.length) % boutons.length]?.focus();
   };
   return (
-    <div className="barre-modes nodrag nopan" role="toolbar" aria-label="Outils" onKeyDown={naviguer}>
+    <div ref={barre} className="barre-modes nodrag nopan" role="toolbar" aria-label="Outils" onKeyDown={naviguer}>
       {OUTILS.map((o, i) => {
         const Icone = o.icone;
         return (
@@ -74,7 +77,7 @@ export const BarreModes = memo(function BarreModes() {
             {i > 0 && OUTILS[i - 1]!.groupe !== o.groupe && <span className="sep" aria-hidden />}
             <button type="button" className="mode" aria-pressed={outil === o.id} aria-label={o.libelle} aria-keyshortcuts={o.touche.toUpperCase()}
               title={`${o.libelle} (${o.touche.toUpperCase()}) — ${o.aide}`} onClick={() => executer(`outil.${o.id}`, "bouton")}>
-              <Icone size={16} aria-hidden /><kbd aria-hidden>{o.touche.toUpperCase()}</kbd>
+              <Icone size={18} aria-hidden /><kbd aria-hidden>{o.touche.toUpperCase()}</kbd>
             </button>
           </span>
         );

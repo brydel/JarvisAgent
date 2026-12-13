@@ -14,7 +14,7 @@ import { MARGE_DIAPOSITIVE, diapositives } from "../commandes/catalogue/affichag
 import type { ServicesBoard } from "../commandes/contexte";
 import { MenuContextuel } from "../commandes/MenuContextuel";
 import { BoutonCommande } from "../commandes/react";
-import type { Filtre } from "../components/Coque";
+import { BarreAjout, type Filtre } from "../components/Coque";
 import type { Instantane } from "../donnees/store";
 import { RelationEdge, couleurRelation, type DonneesLien } from "../edges/RelationEdge";
 import { EFFETS, lireFleche } from "../relations/effets";
@@ -29,6 +29,9 @@ import { BarreModes } from "../outils/BarreModes";
 import { CoucheOutils } from "../outils/CoucheOutils";
 import { EditeurTexte } from "../outils/EditeurTexte";
 import { TYPES_TABLEAU, contenuDuCadre, indexDe } from "../outils/espace";
+import type { Point } from "../outils/geometrie";
+import { CaptureRapide } from "./CaptureRapide";
+import "../styles/canevas-roseline.css";
 import { Guides } from "../outils/Guides";
 import type { DonneesNoeud, ObjetBoard } from "../types";
 import { ContexteDetail, MARGE_VUE, ZONE_LIBRE, ZOOM_MAX, ZOOM_MIN, useNiveauCalcule } from "./detail";
@@ -72,6 +75,7 @@ export function Canevas({ source, etat, b, filtre, priorite, recherche, selectio
   const cadrage = useRef<{ espace: string; vide: boolean; cadrer: boolean } | null>(null);
   const [noeuds, setNoeuds] = useState<Noeud[]>([]);
   const [depot, setDepot] = useState(false);
+  const [capture, setCapture] = useState<{ point: Point; ancre: Point } | null>(null);
   const outil = useUi((e) => e.outil);
   const edition = useUi((e) => e.edition);
   const menu = useUi((e) => e.menu);
@@ -140,7 +144,7 @@ export function Canevas({ source, etat, b, filtre, priorite, recherche, selectio
         data: { libelle: l.libelle, style: l.style, renommer, cotes: l.cotes, auteur: l.auteur, lecture,
           estompe: Boolean(nets && !(nets.has(l.source_id) && nets.has(l.cible_id))) },
         className: nets && !(nets.has(l.source_id) && nets.has(l.cible_id)) ? "estompe" : undefined,
-        ariaLabel: `Relation « ${EFFETS[l.style]?.nom ?? l.style} » : ${lecture.detail}`,
+        ariaLabel: `Relation « ${EFFETS[l.style]?.nom ?? l.style} » : ${lecture.detail}${l.libelle ? " — " + l.libelle : ""}`,
         markerEnd: { type: MarkerType.ArrowClosed, color: couleurRelation(l.style, lecture.etat), width: 16, height: 16 },
       };
     });
@@ -234,6 +238,12 @@ export function Canevas({ source, etat, b, filtre, priorite, recherche, selectio
   // fenêtre redimensionnée) — sinon elle resterait cadrée pour l'ancienne mise en page
   const diapo = presentation !== null ? cadres[presentation] : undefined;
   const section = useRef<HTMLElement>(null);
+  const zen = useUi((e) => e.zen);
+  const saisir = useCallback(() => {
+    const rect = section.current!.getBoundingClientRect();
+    const ancre = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    setCapture({ ancre, point: rf.screenToFlowPosition(ancre) });
+  }, [rf]);
   useEffect(() => {
     if (!diapo || !section.current) return;
     const zone = { x: diapo.x, y: diapo.y, largeur: diapo.largeur, hauteur: diapo.hauteur };
@@ -252,6 +262,11 @@ export function Canevas({ source, etat, b, filtre, priorite, recherche, selectio
   return (
     <section ref={section} className={`canevas outil-${outil}${liaison ? " en-liaison" : ""}${enPresentation ? " en-presentation" : ""}${focus ? " en-concentration" : ""}`}
       aria-label="Canevas du Board"
+      onDoubleClick={e => {
+        if (!manipulable || zen || edition || liaison || !(e.target instanceof Element) || !e.target.classList.contains("react-flow__pane")) return;
+        const ancre = { x: e.clientX, y: e.clientY };
+        setCapture({ ancre, point: rf.screenToFlowPosition(ancre) });
+      }}
       onDragOver={(e) => { if (e.dataTransfer.types.includes("Files") || e.dataTransfer.types.includes("text/uri-list")) { e.preventDefault(); setDepot(true); } }}
       onDragLeave={(e) => { if (e.currentTarget === e.target) setDepot(false); }}
       onDrop={(e) => {
@@ -284,6 +299,8 @@ export function Canevas({ source, etat, b, filtre, priorite, recherche, selectio
       <Guides guides={guides} />
       {enEdition && <EditeurTexte key={enEdition.id} objet={enEdition} b={b} fermer={() => ui.definir({ edition: null })} />}
       {!enPresentation && <BarreModes />}
+      {!enPresentation && !zen && <BarreAjout saisir={saisir} />}
+      {capture && <CaptureRapide {...capture} b={b} fermer={() => setCapture(null)} />}
       {selection.length > 0 && manipulable && !enCours && !edition && <BarreFlottante selection={selection} />}
       {menu && <MenuContextuel menu={menu} extra={extraMenu} fermer={fermerMenu} />}
       {focus && !enPresentation && (

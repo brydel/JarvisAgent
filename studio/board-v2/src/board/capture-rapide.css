@@ -1,0 +1,72 @@
+.rl-capture {
+  position: fixed; inset: auto; margin: 0; padding: 0;
+  width: 396px; overflow: auto; overscroll-behavior: contain;
+  color: var(--rl-titre); font: var(--fw-regular) var(--fs-base)/var(--lh-base) var(--font-sans);
+  border: 1px solid var(--rl-bord); border-radius: 22px;
+  background:
+    radial-gradient(ellipse at top left, color-mix(in srgb, var(--rl-petale) 10%, transparent), transparent 52%),
+    radial-gradient(ellipse at bottom right, var(--rl-halo), transparent 62%),
+    color-mix(in srgb, var(--rl-panneau) 94%, transparent);
+  backdrop-filter: blur(24px) saturate(140%);
+  box-shadow: inset 0 1px var(--rl-filet), 0 18px 52px color-mix(in srgb, var(--rl-ombre) 24%, transparent);
+}
+.rl-capture::backdrop { background: color-mix(in srgb, var(--rl-ombre) 12%, transparent); }
+.rl-capture[open] { animation: rl-capture-ouvrir var(--dur-appear) var(--ease-standard); }
+@keyframes rl-capture-ouvrir { from { opacity: 0; transform: scale(var(--press-scale)); } }
+.rl-capture form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding: var(--space-3) var(--space-4) var(--space-4); }
+.rl-capture :is(header, footer, button, label span) { display: flex; align-items: center; gap: var(--space-2); }
+.rl-capture header { justify-content: space-between; }
+.rl-capture h2 { margin: 0; font: var(--fw-medium) var(--fs-xl)/var(--lh-xl) var(--font-sans); }
+.rl-capture svg { flex: none; width: var(--icon-size); height: var(--icon-size); }
+.rl-capture button, .rl-capture label span {
+  cursor: pointer; justify-content: center; min-height: var(--control-h);
+  border: none; border-radius: var(--radius-sm); color: var(--rl-texte); background: none;
+  transition: background-color var(--dur-hover) var(--ease-standard), color var(--dur-hover) var(--ease-standard);
+}
+.rl-capture header button { width: var(--control-h); border-radius: 50%; }
+.rl-capture button:enabled:hover, .rl-capture label:hover input:enabled + span { background-color: var(--rl-survol); }
+.rl-capture [role="radiogroup"] {
+  display: grid; grid-template-columns: .8fr 1.1fr 1.1fr; padding: var(--space-1);
+  background: var(--rl-champ); border-radius: var(--radius-card); box-shadow: inset 0 0 0 1px var(--rl-filet);
+}
+.rl-capture label { position: relative; font-size: var(--fs-sm); }
+.rl-capture label input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.rl-capture label span { gap: var(--space-1); }
+.rl-capture label input:checked + span {
+  color: var(--rl-titre); font-weight: var(--fw-medium);
+  background: linear-gradient(120deg, var(--rl-filet), var(--rl-voile)), var(--rl-panneau);
+  box-shadow: inset 0 0 0 1px var(--rl-bord), inset 0 1px 4px var(--rl-filet);
+}
+.rl-capture label input:checked + span svg { color: var(--rl-petale); }
+.rl-capture textarea {
+  display: block; resize: none; width: 100%; padding: var(--space-3);
+  background: var(--rl-champ); color: var(--rl-titre); caret-color: var(--rl-petale);
+  border: 1px solid var(--rl-filet); border-radius: var(--radius-card);
+  font: var(--fw-regular) var(--fs-lg)/var(--lh-lg) var(--font-sans);
+}
+.rl-capture textarea::placeholder { color: var(--rl-discret); opacity: 1; }
+.rl-capture :is(textarea:focus, button:focus-visible), .rl-capture input:focus-visible + span {
+  outline: 2px solid var(--rl-glace); outline-offset: 1px;
+}
+.rl-capture [role="alert"] { margin: 0; color: var(--rl-erreur); }
+.rl-capture footer { color: var(--rl-discret); font-size: var(--fs-meta); }
+.rl-capture footer span { font-variant-numeric: tabular-nums; margin-right: auto; }
+.rl-capture footer button {
+  padding: 0 var(--space-4); font-size: var(--fs-base); font-weight: var(--fw-strong);
+  background: var(--rl-petale); color: var(--rl-sur-petale); border-radius: var(--radius-pill);
+}
+.rl-capture footer button:enabled:hover { background-color: color-mix(in srgb, var(--rl-petale) 86%, var(--rl-titre)); }
+.rl-capture button:disabled { cursor: default; opacity: .6; }
+@media (pointer: coarse) {
+  .rl-capture button, .rl-capture label span { min-height: var(--touch-min); }
+  .rl-capture header button { width: var(--touch-min); }
+  .rl-capture kbd { display: none; }
+}
+@media (max-width: 400px) {
+  .rl-capture form { padding: var(--space-3); }
+  .rl-capture label svg, .rl-capture kbd { display: none; }
+}
+@media (max-height: 430px) {
+  .rl-capture form { gap: var(--space-2); }
+  .rl-capture textarea { height: var(--space-20); }
+}

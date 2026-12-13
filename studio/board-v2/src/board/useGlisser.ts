@@ -1,137 +1,192 @@
-// Déplacer et redimensionner dans le canevas : guides magnétiques, cadres qui emportent leur contenu, rangement
-// dans un dossier, puis UNE écriture annulable au relâchement.
-//
-// React Flow calcule la position d'un nœud glissé à partir du pointeur et nous la propose (onNodesChange). On la
-// corrige avant de l'appliquer : accroche sur les voisins (index spatial, seuil de 6 px écran), et même décalage
-// pour le contenu des cadres glissés. La dernière position corrigée de chaque nœud est gardée : c'est elle qui est
-// enregistrée, pas la position brute que React Flow renvoie au relâchement.
-import { useCallback, useRef, useState } from "react";
+// Glisser, redimensionner et déplacer au clavier. Seule la fin d'un geste écrit dans l'historique.
+import { useCallback, useEffect, useRef, useState } from "react";
 import { applyNodeChanges, type Edge, type Node, type NodeChange, type ReactFlowInstance } from "@xyflow/react";
-import type { Modification } from "../api";
 import type { ServicesBoard } from "../commandes/contexte";
 import type { DonneesLien } from "../edges/RelationEdge";
 import { ui } from "../etat/ui";
-import { accrocher, boiteDe, contenuDuCadre, indexDe, type Guide } from "../outils/espace";
+import { boiteDe, contenuDuCadre, indexDe, type Guide } from "../outils/espace";
 import { englobante, type Boite, type Point } from "../outils/geometrie";
 import type { DonneesNoeud } from "../types";
+import { memesGuides, positions, projection, type Translation } from "./glissement";
 
 type Noeud = Node<DonneesNoeud>;
 type Rf = ReactFlowInstance<Noeud, Edge<DonneesLien>>;
-const SEUIL_ECRAN = 6;
 const VOISINES_MAX = 300;
+
+interface Geste {
+  departs: Map<string, Point>;
+  origine: Boite;
+  voisines: Boite[];
+  brut: Point;
+  alt: boolean;
+  affiche?: Translation;
+  image?: number;
+}
 
 export function useGlisser(rf: Rf, b: ServicesBoard, setNoeuds: (f: (ns: Noeud[]) => Noeud[]) => void) {
   const [guides, setGuides] = useState<Guide[]>([]);
   const [enCours, setEnCours] = useState(false);
-  const depart = useRef(new Map<string, Point>());
-  /** contenu des cadres glissés : identifiant → cadre qui l'emporte */
-  const emportes = useRef(new Map<string, string>());
-  const dernieres = useRef(new Map<string, Point>());
-  const voisines = useRef<Boite[]>([]);
-  const departTaille = useRef(new Map<string, { largeur: number; hauteur: number }>());
-  const minuteries = useRef(new Map<string, number>());
+  const geste = useRef<Geste | null>(null);
+  const tailles = useRef(new Set<string>());
+  const clavier = useRef(new Map<string, Point>());
+  const minuterie = useRef<number | undefined>(undefined);
 
-  const onNodeDragStart = useCallback((_: unknown, __: Noeud, ns: Noeud[]) => {
+  const appliquer = useCallback((changements: NodeChange<Noeud>[]) => {
+    if (changements.length) setNoeuds(ns => applyNodeChanges(changements, ns));
+  }, [setNoeuds]);
+
+  const enregistrerClavier = useCallback(() => {
+    if (!clavier.current.size) return;
+    window.clearTimeout(minuterie.current);
+    const mods = Array.from(clavier.current, ([id, champs]) => ({ id, champs }));
+    clavier.current.clear();
+    void b.modifier(mods, "Déplacement");
+  }, [b]);
+
+  // Plusieurs mouvements du pointeur peuvent arriver entre deux images. Dans la zone d'accroche,
+  // la position affichée peut aussi rester identique malgré le mouvement du pointeur.
+  const programmer = useCallback((g: Geste) => {
+    if (g.image !== undefined) return;
+    g.image = requestAnimationFrame(() => {
+      g.image = undefined;
+      if (geste.current !== g) return;
+      const avant = g.affiche;
+      const delta = projection(g.origine, g.brut, g.voisines, rf.getZoom(), g.alt);
+      if (!memesGuides(avant?.guides ?? [], delta.guides)) setGuides(delta.guides);
+      if (avant?.x !== delta.x || avant.y !== delta.y) appliquer(positions(g.departs, delta, true));
+      g.affiche = delta;
+    });
+  }, [appliquer, rf]);
+
+  useEffect(() => {
+    if (!enCours) return;
+    function touche(e: KeyboardEvent) {
+      const g = geste.current;
+      if (!g || e.key !== "Alt" || g.alt === e.altKey || !g.voisines.length) return;
+      g.alt = e.altKey;
+      programmer(g);
+    }
+    window.addEventListener("keydown", touche);
+    window.addEventListener("keyup", touche);
+    return () => {
+      window.removeEventListener("keydown", touche);
+      window.removeEventListener("keyup", touche);
+    };
+  }, [enCours, programmer]);
+
+  useEffect(() => () => {
+    window.clearTimeout(minuterie.current);
+    if (geste.current?.image !== undefined) cancelAnimationFrame(geste.current.image);
+    geste.current = null;
+  }, []);
+
+  const onNodeDragStart = useCallback((e: MouseEvent | TouchEvent, _: Noeud, ns: Noeud[]) => {
+    enregistrerClavier();
+    const origine = englobante(ns.map(n => ({
+      ...n.position, largeur: n.width ?? n.measured?.width ?? 0, hauteur: n.height ?? n.measured?.height ?? 0,
+    })));
+    if (!origine) return;
+    const departs = new Map(ns.map(n => [n.id, n.position]));
     const index = indexDe(b.objets());
-    const glisses = new Set(ns.map((n) => n.id));
-    depart.current = new Map(ns.map((n) => [n.id, { x: n.position.x, y: n.position.y }]));
-    emportes.current = new Map();
-    dernieres.current = new Map();
     for (const n of ns) {
       if (n.type !== "cadre") continue;
       for (const o of contenuDuCadre(index, n.data.objet)) {
-        if (glisses.has(o.id) || o.verrouille || emportes.current.has(o.id)) continue;
-        emportes.current.set(o.id, n.id);
-        depart.current.set(o.id, { x: o.x, y: o.y });
+        if (!o.verrouille && !departs.has(o.id)) departs.set(o.id, { x: o.x, y: o.y });
       }
     }
-    // voisines possibles pour l'accroche : ce qui est à l'écran, hors objets en mouvement
-    const r = document.querySelector(".canevas")?.getBoundingClientRect();
-    if (r && ui.lire().guides && !ui.lire().grille) {
-      const hg = rf.screenToFlowPosition({ x: r.left, y: r.top }), bd = rf.screenToFlowPosition({ x: r.right, y: r.bottom });
-      voisines.current = index.dans({ x: hg.x, y: hg.y, largeur: bd.x - hg.x, hauteur: bd.y - hg.y })
-        .filter((o) => !glisses.has(o.id) && !emportes.current.has(o.id) && o.type !== "trait" && o.type !== "fleche").slice(0, VOISINES_MAX).map(boiteDe);
-    } else voisines.current = [];
+    const voisines: Boite[] = [];
+    const { guides, grille } = ui.lire();
+    const zone = guides && !grille && document.querySelector(".canevas")?.getBoundingClientRect();
+    if (zone) {
+      const hg = rf.screenToFlowPosition({ x: zone.left, y: zone.top });
+      const bd = rf.screenToFlowPosition({ x: zone.right, y: zone.bottom });
+      for (const o of index.dans({ ...hg, largeur: bd.x - hg.x, hauteur: bd.y - hg.y })) {
+        if (departs.has(o.id) || o.type === "trait" || o.type === "fleche" || rf.getNode(o.id)?.hidden) continue;
+        voisines.push(boiteDe(o));
+        if (voisines.length === VOISINES_MAX) break;
+      }
+    }
+    geste.current = { origine, departs, voisines, brut: { x: 0, y: 0 }, alt: e.altKey };
     setEnCours(true);
-  }, [b, rf]);
+  }, [b, rf, enregistrerClavier]);
+
+  const terminer = useCallback((g: Geste, annuler = false) => {
+    if (g.image !== undefined) cancelAnimationFrame(g.image);
+    geste.current = null;
+    setGuides([]);
+    setEnCours(false);
+    // Le relâchement peut précéder l'image programmée. Toujours partir du dernier point brut.
+    const delta = annuler ? { x: 0, y: 0 } : projection(g.origine, g.brut, g.voisines, rf.getZoom(), g.alt);
+    const bouge = delta.x !== 0 || delta.y !== 0;
+    const fin = positions(g.departs, delta, false);
+    if (g.affiche || bouge) appliquer(fin);
+    return bouge ? fin : [];
+  }, [appliquer, rf]);
 
   const onNodesChange = useCallback((changes: NodeChange<Noeud>[]) => {
-    const glisse = changes.filter((c): c is Extract<NodeChange<Noeud>, { type: "position" }> => c.type === "position" && Boolean(c.position) && c.dragging === true);
-    let tous: NodeChange<Noeud>[] = changes;
-    if (glisse.length) {
-      // 1. accroche magnétique de l'ensemble glissé sur ses voisines
-      if (voisines.current.length) {
-        const boites = glisse.map((c) => {
-          const n = rf.getNode(c.id);
-          return { x: c.position!.x, y: c.position!.y, largeur: n?.width ?? n?.measured?.width ?? 0, hauteur: n?.height ?? n?.measured?.height ?? 0 };
-        });
-        const a = accrocher(englobante(boites)!, voisines.current, SEUIL_ECRAN / rf.getZoom());
-        if (a.dx || a.dy) for (const c of glisse) c.position = { x: c.position!.x + a.dx, y: c.position!.y + a.dy };
-        setGuides((avant) => (avant.length === a.guides.length && avant.every((g, i) => g.axe === a.guides[i]!.axe && g.position === a.guides[i]!.position
-          && g.debut === a.guides[i]!.debut && g.fin === a.guides[i]!.fin) ? avant : a.guides));
+    const g = geste.current;
+    const autres: NodeChange<Noeud>[] = [];
+    let mouvement = false, relache = false, fleches = false;
+    for (const c of changes) {
+      if (c.type === "position" && c.position && c.dragging !== undefined) {
+        const depart = g?.departs.get(c.id);
+        if (g && depart) {
+          if (!mouvement && !relache) {
+            g.brut = { x: c.position.x - depart.x, y: c.position.y - depart.y };
+            mouvement = c.dragging;
+          }
+          if (!c.dragging) relache = true;
+          continue;
+        }
+        // React Flow 12 indique dragging=false pour les flèches hors glisser.
+        // Les positions sans attribut dragging accompagnent le redimensionnement.
+        if (!c.dragging) {
+          clavier.current.set(c.id, c.position);
+          fleches = true;
+        }
       }
-      // 2. le contenu des cadres glissés suit du même décalage
-      const suite: NodeChange<Noeud>[] = [];
-      for (const c of glisse) dernieres.current.set(c.id, c.position!);
-      for (const [id, cadre] of emportes.current) {
-        const pc = dernieres.current.get(cadre), dc = depart.current.get(cadre), d = depart.current.get(id);
-        if (!pc || !dc || !d) continue;
-        const position = { x: d.x + pc.x - dc.x, y: d.y + pc.y - dc.y };
-        dernieres.current.set(id, position);
-        suite.push({ id, type: "position", position, dragging: true });
-      }
-      if (suite.length) tous = [...changes, ...suite];
-    }
-    for (const c of tous) {
-      // relâchement : React Flow renvoie la position brute ; on garde la dernière position corrigée
-      if (c.type === "position" && c.dragging === false && dernieres.current.has(c.id)) c.position = dernieres.current.get(c.id);
       if (c.type === "dimensions" && c.dimensions) {
-        const o = b.objet(c.id);
-        if (c.resizing && o && !departTaille.current.has(c.id)) departTaille.current.set(c.id, { largeur: o.largeur, hauteur: o.hauteur });
-        if (c.resizing === false && departTaille.current.has(c.id)) {
-          departTaille.current.delete(c.id);
+        if (c.resizing && !tailles.current.has(c.id)) {
+          enregistrerClavier();
+          tailles.current.add(c.id);
+        }
+        if (c.resizing === false && tailles.current.delete(c.id)) {
           const n = rf.getNode(c.id);
           void b.modifier([{ id: c.id, champs: { largeur: Math.round(c.dimensions.width), hauteur: Math.round(c.dimensions.height),
             ...(n ? { x: Math.round(n.position.x), y: Math.round(n.position.y) } : {}) } }], "Redimensionnement");
         }
       }
-      // déplacement au clavier (flèches) : enregistré après une courte pause
-      if (c.type === "position" && c.position && c.dragging === undefined) {
-        const id = c.id, pos = c.position;
-        window.clearTimeout(minuteries.current.get(id));
-        minuteries.current.set(id, window.setTimeout(() => {
-          void b.modifier([{ id, champs: { x: Math.round(pos.x), y: Math.round(pos.y) } }], "Déplacement");
-        }, 400));
-      }
+      autres.push(c);
     }
-    setNoeuds((ns) => applyNodeChanges(tous, ns));
-  }, [b, rf, setNoeuds]);
+    appliquer(autres);
+    if (fleches) {
+      window.clearTimeout(minuterie.current);
+      minuterie.current = window.setTimeout(enregistrerClavier, 400);
+    }
+    if (g && mouvement) programmer(g);
+    // En cas d'interruption (second doigt, suppression), React Flow émet dragging=false
+    // sans appeler onNodeDragStop dans la foulée. Revenir alors au départ sans écriture.
+    if (g && relache) queueMicrotask(() => { if (geste.current === g) terminer(g, true); });
+  }, [appliquer, b, enregistrerClavier, programmer, rf, terminer]);
 
-  const onNodeDragStop = useCallback(async (_: unknown, noeud: Noeud, ns: Noeud[]) => {
-    const d = depart.current, fin = dernieres.current, suivis = [...emportes.current.keys()];
-    const position = (id: string, defaut: Point) => fin.get(id) ?? defaut;
-    setGuides([]);
-    setEnCours(false);
-    // le contenu emporté quitte l'état « en cours de glisser »
-    if (suivis.length) setNoeuds((liste) => applyNodeChanges(suivis.map((id) => ({ id, type: "position" as const, position: fin.get(id), dragging: false })), liste));
-    const mods: Modification[] = [...ns.map((n) => ({ id: n.id, p: position(n.id, n.position) })), ...suivis.map((id) => ({ id, p: fin.get(id) }))]
-      .filter((m): m is { id: string; p: Point } => {
-        const o = d.get(m.id);
-        return Boolean(m.p && o && (Math.abs(o.x - m.p.x) > 0.5 || Math.abs(o.y - m.p.y) > 0.5));
-      }).map((m) => ({ id: m.id, champs: { x: Math.round(m.p.x), y: Math.round(m.p.y) } }));
-    dernieres.current = new Map();
-    emportes.current = new Map();
-    // dépôt d'une carte seule sur un dossier : elle y est rangée
+  const onNodeDragStop = useCallback(async (e: MouseEvent | TouchEvent, noeud: Noeud, ns: Noeud[]) => {
+    const g = geste.current;
+    if (!g) return;
+    g.alt = e.altKey;
+    const fin = terminer(g, e.type === "touchcancel");
+    if (!fin.length) return;
     if (ns.length === 1 && noeud.type !== "dossier" && noeud.type !== "cadre") {
-      const dossier = rf.getIntersectingNodes(noeud).find((n) => n.type === "dossier" && n.id !== noeud.id);
+      // Tester la boîte affichée et non la position brute du pointeur.
+      const rect = { ...fin[0]!.position, width: g.origine.largeur, height: g.origine.hauteur };
+      const dossier = rf.getIntersectingNodes(rect).find(n => n.type === "dossier" && !n.hidden);
       if (dossier) {
         await b.modifier([{ id: noeud.id, champs: { parent_id: dossier.id } }], "Rangement dans le dossier");
         b.toast("Carte rangée dans le dossier", { action: { nom: "Annuler", faire: () => void b.annuler() } });
         return;
       }
     }
-    if (mods.length) await b.modifier(mods, "Déplacement");
-  }, [b, rf, setNoeuds]);
+    await b.modifier(fin.map(({ id, position }) => ({ id, champs: position })), "Déplacement");
+  }, [b, rf, terminer]);
 
   return { guides, enCours, onNodesChange, onNodeDragStart, onNodeDragStop };
 }
