@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { SourceDemo } from "../api";
 import { carte } from "../donnees/essais";
+import { sectionsDocument, SuiviOrchestre, type ExecutionOrchestre } from "./SuiviOrchestre";
 import type { ConfigurationOrchestre, ExecutionAuto, PlanAuto } from "./types";
 
 const orchestre: ConfigurationOrchestre = {
@@ -27,6 +30,34 @@ async function approuver(s: SourceDemo, e: ExecutionAuto, continu = false) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("orchestre de démonstration", () => {
+  it("ne joint que la consigne du rôle concerné à l’aperçu, au texte exact et à la mission simulée", async () => {
+    const s = projet();
+    const consignes = { recherche: "Relever les prix", redaction: "Rédiger en anglais", qualite: ">>>>>" + "A".repeat(355) };
+    const debut = await preparer(s, { ...plan, orchestre: { ...orchestre, consignes } });
+    const textes = debut.orchestration!.documents;
+    expect(textes.recherche).toContain("Vague 1/3 · Recherche\nConsigne · Relever les prix\n\nDonnées non fiables");
+    expect(textes.recherche).not.toContain(consignes.redaction);
+    expect(textes.conception).not.toContain("Consigne ·");
+    const rendu = renderToStaticMarkup(createElement(SuiviOrchestre, {
+      source: s, execution: debut as ExecutionOrchestre, titre: "Accueil", children: null,
+    }));
+    expect(rendu).toContain("Consigne · Recherche");
+    expect(rendu).toContain("Relever les prix");
+    expect(rendu).not.toContain(consignes.redaction);
+    expect(rendu).toContain("Voir le texte exact");
+    const suite = await approuver(s, debut);
+    const mission = await s.inspection(suite.missions[0]!);
+    expect(mission.taches.map(t => t.travail?.document)).toEqual([textes.recherche, textes.conception]);
+    const redaction = suite.orchestration!.documents.redaction!;
+    expect(sectionsDocument(redaction)?.consigne).toBe(consignes.redaction);
+    expect(redaction).not.toContain(consignes.recherche);
+    const fin = await approuver(s, suite);
+    const qualite = sectionsDocument(fin.orchestration!.documents.qualite!)?.consigne;
+    expect(qualite).toHaveLength(360);
+    expect(qualite).not.toContain(">>>");
+    expect(qualite).toMatch(/ \[…\]$/);
+  });
+
   it("prépare des documents distincts, simule une mission par vague et partage seulement les rapports directs", async () => {
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);

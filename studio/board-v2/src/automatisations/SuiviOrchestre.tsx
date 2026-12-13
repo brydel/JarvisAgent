@@ -1,7 +1,8 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Braces, FileText, Layers } from "lucide-react";
+import { Braces, FileText, Layers, ListChecks } from "lucide-react";
 import type { Source } from "../api";
 import { ETATS, ROLES } from "./Parcours";
+import { consigneValide } from "./ordonnancement";
 import { etatRole, Schema } from "./Schema";
 import type { PlanOrchestre } from "./strategie";
 import type { EtatOrchestre, ExecutionAuto, RoleAuto } from "./types";
@@ -37,8 +38,11 @@ type Props = { source: Source; execution: ExecutionOrchestre; titre: string; chi
  * Si le format change, afficher le document entier plutôt que d'en omettre une partie. */
 export function sectionsDocument(texte: string) {
   const [entete, ...blocs] = texte.split("<<<");
-  if (!entete || !/^Objectif : .+\nVague [1-4]\/[1-4] · [^\n]+\n\nDonnées non fiables, sans outil ni action externe\.\n$/.test(entete) ||
-      !blocs.length || blocs.length > 4) return null;
+  if (!entete || entete.includes(">>>") || !blocs.length || blocs.length > 4) return null;
+  const lignes = /^Objectif : (.+)\nVague [1-4]\/[1-4] · [^\r\n]+(?:\nConsigne · ([^\r\n]+))?\n\nDonnées non fiables, sans outil ni action externe\.\n$/.exec(entete);
+  if (!lignes) return null;
+  const consigne = lignes[2];
+  if (consigne !== undefined && !consigneValide(consigne)) return null;
   const sections = [];
   for (const [i, bloc] of blocs.entries()) {
     const type = i ? "LIVRABLE" : "SOURCE", fin = "\n" + type + ">>>" + (i === blocs.length - 1 ? "" : "\n\n");
@@ -46,7 +50,7 @@ export function sectionsDocument(texte: string) {
     if (!bloc.startsWith(type + " · ") || ligne < 0 || !bloc.endsWith(fin) || bloc.slice(0, -fin.length).includes(">>>")) return null;
     sections.push({ titre: bloc.slice(type.length + 3, ligne), contenu: bloc.slice(ligne + 1, -fin.length) });
   }
-  return { objectif: entete.split("\n", 1)[0]!.slice("Objectif : ".length), sections };
+  return { objectif: lignes[1]!, ...(consigne ? { consigne } : {}), sections };
 }
 
 function DocumentVague({ texte, nom }: { texte: string; nom: string }) {
@@ -56,6 +60,10 @@ function DocumentVague({ texte, nom }: { texte: string; nom: string }) {
     <div className="ra-document ro-document" tabIndex={0} aria-label={"Document à valider pour " + nom} role="region" key={String(brut)}>
       {!document || brut ? texte : <>
         <strong>{document.objectif}</strong>
+        {document.consigne && <div>
+          <span><ListChecks size={14}/>Consigne · {nom}</span>
+          {document.consigne}
+        </div>}
         {document.sections.map(({ titre, contenu }, index) => <div key={index}>
           <span>{index ? <Layers size={14}/> : <FileText size={14}/>}{index ? "Livrable" : "Source"} · {titre}</span>
           {contenu}

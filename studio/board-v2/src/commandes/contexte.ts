@@ -6,6 +6,10 @@ import type { EtatUi, StoreUi } from "../etat/ui";
 import type { Boite, Point } from "../outils/geometrie";
 import type { LienBoard, ObjetBoard, Relecture, StyleLien } from "../types";
 
+/** Ordre de priorité si une adresse désigne plusieurs modes du même dialogue. */
+export const MODES_AUTOMATISATIONS = ["planifier", "orchestre", "automatisations"] as const;
+export type ModeAutomatisations = typeof MODES_AUTOMATISATIONS[number];
+
 export interface OptionsToast {
   erreur?: boolean;
   action?: { nom: string; faire: () => void };
@@ -57,7 +61,7 @@ export interface ServicesBoard {
   /* ---- dialogues et ingestion ---- */
   toast(texte: string, options?: OptionsToast): void;
   ouvrirAiguillage(sourceId?: string, cibleId?: string): void;
-  ouvrirAutomatisations(initiale?: string, orchestre?: boolean): void;
+  ouvrirAutomatisations(mode: ModeAutomatisations, initiale?: string): void;
   ouvrirFiche(id: string): void;
   ouvrirMission(selection?: ObjetBoard[]): void;
   saisirLien(): void;

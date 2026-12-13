@@ -136,6 +136,30 @@ SQLite ajoute la colonne `board_automatisations.orchestre` au démarrage. Pour P
 
 Depuis la racine, lancer `python3 -m unittest discover -s tests -p 'test_*orchestre.py'`. Depuis `studio/board-v2`, exécuter `npm run build`, `npm test`, puis `npx playwright test automatisations.spec.ts orchestre.spec.ts`. Avec Node 24, `python3 scripts/verifier_orchestre.py` compare les calculs Python et TypeScript à une référence indépendante sur les 65 536 graphes des quatre rôles dans un ordre fixe, pour les quatre plafonds et les neuf budgets possibles en mode par vague.
 
+## Planifier avec Roseline
+
+Depuis le menu d’une carte compatible, la palette ou **Orchestre → Planifier**, saisis le résultat attendu. La [démo du planificateur](/v2/?demo=1&vue=board&planifier=1) fonctionne sans compte. La carte source est sélectionnable sous la demande.
+
+1. Décris l’objectif en 160 caractères maximum. **Réglages du plan** permet de limiter le parallélisme et de retirer les reprises.
+2. Choisis **Proposer un plan** ou utilise Ctrl/Cmd + Entrée. Ouvre un rôle pour relire sa consigne. **Ajuster la demande** revient au texte initial.
+3. **Utiliser ce plan** remplit le brouillon de l’orchestre. Tu peux changer les rôles, les consignes, les liens, le budget et les validations. Le plan proposé garde les conditions de la carte et son état d’activation. Il revient toujours à un lancement manuel et à un accord par vague.
+4. Seul **Enregistrer** écrit la configuration. **Préparer** permet de consulter les documents. Chaque première exécution nécessite une décision humaine.
+
+### Comment Roseline choisit les rôles
+
+| Exemple de demande | Proposition |
+| --- | --- |
+| Relire mon rapport | Qualité |
+| Comparer les offres, puis rédiger une synthèse et vérifier les chiffres | Recherche → Rédaction → Qualité |
+| Analyser les besoins et imaginer deux pistes en parallèle, puis rédiger une proposition | Recherche et Conception → Rédaction |
+| Vérifier les chiffres avant d’écrire | Qualité → Rédaction |
+
+Le module `src/automatisations/planification.ts` interprète localement le texte saisi avec des règles linguistiques principalement françaises. Il repère les actions et les livrables, les exclusions et les indications d’ordre, puis soumet la proposition au calcul de l’orchestre. Il ne lit ni les autres cartes ni les fichiers. Cette étape ne nécessite aucun modèle distant. Une demande trop vague ou une séquence qui exigerait plusieurs passages du même rôle peut nécessiter une reformulation. Relis les résultats, en particulier pour les négations et les consignes complexes.
+
+Le champ facultatif `orchestre.consignes` associe chaque rôle choisi à un texte court, sur une seule ligne, de 1 à 360 caractères imprimables. Les deux moteurs valident ces limites. La suppression d’un rôle retire sa consigne. La préparation fige la configuration et le serveur inclut uniquement la consigne du destinataire dans son document. Ces critères ne changent ni le rôle autorisé ni les outils disponibles. Les agents produisent des livrables documentaires. Les publications, envois et autres actions extérieures restent à la charge de la personne.
+
+Les anciens plans restent valides sans conversion des données du composant 11. Déployer les deux moteurs et le Board ensemble pour utiliser les consignes. À la racine, lancer `python3 -m unittest discover -s tests -p 'test_planificateur.py'`. Dans `studio/board-v2`, lancer `npm run build`, `npm test` et `npx playwright test planificateur.spec.ts orchestre.spec.ts automatisations.spec.ts`.
+
 ## Fiches de cartes
 
 Dans la [démo du Board](/v2/?demo=1&vue=board&carte=BO-demo-note), la **Note de cadrage** est déjà sélectionnée. Choisis **Fiche**, utilise le menu de la carte ou appuie sur `Ctrl/Cmd + Entrée` depuis le canevas.

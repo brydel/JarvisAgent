@@ -1,0 +1,141 @@
+.ra-dialogue[data-planifier=true]:not(:has(.rp-resultat)) { width: min(764px, calc(100vw - 48px)); }
+[data-planifier=true] .ra-entete .ra-fermer { margin-left: auto; }
+.ra-dialogue[data-planifier=true] {
+  background: radial-gradient(ellipse at 50% 26%,var(--rl-halo),transparent 68%),
+    linear-gradient(130deg,var(--rl-voile),transparent 42%), var(--rl-panneau);
+}
+.ro-tete .rp-ouvrir {
+  min-height: 31px; padding: 0 12px; border-radius: 19px; font-size: 13px;
+  color: var(--rl-petale); border: 1px solid color-mix(in srgb,var(--rl-petale) 27%,transparent);
+  background: color-mix(in srgb,var(--rl-petale) 7%,transparent);
+}
+.ro-tete .rp-ouvrir svg { color: currentColor; }
+.rp-plan { flex: none; min-width: 0; }
+.rp-saisie, .rp-resultat { animation: rp-arrivee .23s var(--ease-standard); }
+@keyframes rp-arrivee { from { opacity: .4; transform: translateY(5px); } }
+.rp-saisie { padding: 0 52px 24px; text-align: center; }
+.rp-fleur { margin: -3px auto 9px; width: min(420px,100%); position: relative; }
+.rp-fleur > svg { width: 100%; display: block; overflow: visible; }
+.rp-fleur > svg > path { stroke: color-mix(in srgb,var(--rl-glace) 29%,transparent); stroke-width: 1; }
+.rp-fleur > svg > g {
+  stroke: var(--rl-petale); stroke-width: 1.15; fill: color-mix(in srgb,var(--rl-petale) 4%,transparent);
+  filter: drop-shadow(0 2px 15px color-mix(in srgb,var(--rl-petale) 33%,transparent));
+}
+.rp-fleur ellipse { animation: rp-eclosion .6s var(--ease-standard); }
+.rp-fleur > svg circle { fill: var(--rl-petale); }
+@keyframes rp-eclosion { from { ry: 10px; cy: -6px; opacity: .25; } }
+.rp-fleur span {
+  position: absolute; top: 51%; transform: translate(-50%,-50%); padding: 8px; display: grid; place-items: center;
+  background: var(--surface-panel); border-radius: 13px; border: 1px solid var(--rl-filet); color: var(--rl-discret);
+  transition: color .25s, box-shadow .25s, border-color .25s, transform .25s var(--ease-standard);
+}
+.rp-fleur span:nth-of-type(1) { left: 7%; }
+.rp-fleur span:nth-of-type(2) { left: 26%; top: 25%; }
+.rp-fleur span:nth-of-type(3) { left: 74%; top: 77%; }
+.rp-fleur span:nth-of-type(4) { left: 93%; }
+.rp-fleur span[data-actif=true] {
+  color: var(--rl-glace); border-color: color-mix(in srgb,var(--rl-glace) 33%,transparent);
+  box-shadow: 0 0 24px color-mix(in srgb,var(--rl-glace) 12%,transparent),inset 0 0 16px var(--rl-halo);
+  transform: translate(-50%,-50%) scale(1.05);
+}
+.rp-saisie > label {
+  display: block; color: var(--rl-titre); font: 490 34px/1.12 var(--font-serif); letter-spacing: -.03em;
+}
+.rp-saisie p, .rp-decisions p, .rp-plan .rp-erreur {
+  margin: 9px 0 0; font-size: 13px; line-height: 1.5; color: var(--rl-discret); overflow-wrap: anywhere;
+}
+.rp-saisie > p:first-of-type { font-size: 14px; }
+.rp-compositeur {
+  background: var(--rl-champ); margin: 22px 0 14px; text-align: left; border-radius: 22px;
+  border: 1px solid var(--rl-bord); transition: box-shadow .2s, border-color .2s; padding: 17px 18px 12px;
+}
+.rp-compositeur:focus-within {
+  border-color: color-mix(in srgb,var(--rl-glace) 55%,transparent);
+  box-shadow: 0 0 0 4px color-mix(in srgb,var(--rl-glace) 7%,transparent);
+}
+.rp-consigne textarea, .rp-compositeur textarea {
+  font: 470 16px/1.5 var(--font-sans); width: 100%; min-width: 0; color: var(--rl-titre);
+  border: none; background: transparent; resize: none; padding: 0 2px; display: block;
+}
+.rp-compositeur textarea:focus { outline: none; }
+.rp-consigne textarea {
+  background: var(--rl-champ); border: 1px solid var(--rl-bord); border-radius: 13px; padding: 10px; font-size: 14px; resize: vertical;
+}
+.rp-consigne textarea:focus-visible { outline: 2px solid var(--focus); }
+.rp-consigne textarea::placeholder, .rp-compositeur textarea::placeholder { color: var(--rl-discret); }
+.rp-contexte, .rp-options > div, .rp-options label, .rp-options summary, .rp-pied > span,
+.rp-decisions .rp-garantie, .rp-bilan { display: flex; gap: 8px; align-items: center; }
+.rp-contexte { justify-content: space-between; margin-top: 12px; }
+.rp-contexte > .cx-champ { max-width: calc(100% - 72px); display: block; }
+.rp-contexte > .cx-champ > span:first-child { display: none; }
+.rp-contexte .cx-valeur {
+  border-radius: 18px; gap: 6px; min-width: 0; background: var(--rl-voile); border-color: var(--rl-filet);
+}
+.rp-contexte .cx-valeur > svg:first-child { color: var(--rl-glace); width: 15px; left: 11px; }
+.rp-plan .rp-contexte .cx-valeur .cx-choisir { min-height: 34px; height: auto; font-size: 13px; padding: 0 32px; gap: 7px; }
+.rp-contexte .cx-valeur .cx-choisir svg { right: 10px; }
+.rp-contexte small { color: var(--rl-discret); font-size: 12px; font-variant-numeric: tabular-nums; }
+.rp-contexte small[data-limite=true], .rp-plan .rp-erreur { color: var(--text-danger); }
+.rp-plan > .rp-erreur { margin: 0 20px 14px; text-align: center; }
+.rp-exemples { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 13px; }
+.rp-exemples button {
+  background: var(--rl-voile); border-radius: 19px; padding-inline: 13px; min-height: 34px;
+  color: var(--rl-texte); font-size: 13px; border-color: var(--rl-filet);
+}
+.rp-options { margin: 16px 0 0; color: var(--rl-texte); font-size: 13px; }
+.rp-options summary { cursor: pointer; list-style: none; color: var(--rl-glace); width: fit-content; padding-block: 5px; }
+.rp-options summary::-webkit-details-marker { display: none; }
+.rp-options[open] summary svg:last-child, .rp-etapes button[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+.rp-options > div { justify-content: space-between; margin: 9px 0; text-align: left; }
+.rp-options .ra-segments button { padding: 0 12px; }
+.rp-options input { margin: 0; width: 16px; height: 16px; accent-color: var(--edge-alimente); }
+.rp-pied { justify-content: space-between; }
+.rp-pied > span { margin: 0 auto 0 0; font-size: 12px; color: var(--rl-discret); }
+.rp-pied button:first-child { color: var(--rl-texte); margin-left: -10px; }
+.rp-resultat .rp-decisions { display: flex; flex-direction: column; padding: 10px 0; min-width: 0; }
+.rp-bilan { color: var(--edge-alimente); font-size: 13px; }
+.rp-decisions h3 {
+  font: 500 25px/1.18 var(--font-serif); letter-spacing: -.019em; margin: 15px 0; outline: none; overflow-wrap: anywhere;
+}
+.rp-etapes { display: grid; gap: 7px; margin-bottom: 4px; }
+.rp-etapes > div { border-radius: 14px; border: 1px solid var(--rl-filet); background: var(--rl-champ); }
+.rp-etapes button {
+  justify-content: start; width: 100%; padding: 10px 13px; text-align: start; gap: 12px; color: var(--rl-glace);
+}
+.rp-etapes button span { display: grid; gap: 3px; }
+.rp-etapes strong { color: var(--rl-titre); font-size: 14px; font-weight: 570; }
+.rp-etapes small { color: var(--rl-discret); font-size: 12px; line-height: 1.35; }
+.rp-etapes svg { flex: none; }
+.rp-etapes svg:last-child { margin-left: auto; color: var(--rl-discret); }
+.rp-etapes p { color: var(--rl-texte); margin: 0; padding: 1px 13px 13px; }
+.rp-decisions .rp-garantie { color: var(--rl-texte); }
+.rp-garantie svg { color: var(--rl-petale); flex: none; }
+@media (max-width: 820px) {
+  .ra-dialogue[data-planifier=true]:not(:has(.rp-resultat)) { width: min(590px, calc(100vw - 18px)); }
+  [data-planifier=true] .ra-entete { gap: 7px; flex-wrap: nowrap; }
+  [data-planifier=true] .ra-entete h2 { font-size: clamp(22px,5.8vw,27px); }
+  [data-planifier=true] .ra-entete > span { display: none; }
+  .rp-saisie { padding: 0 17px 15px; }
+  .rp-saisie > label { font-size: 28px; }
+  .rp-compositeur { padding: 12px; margin: 17px 0 12px; border-radius: 18px; }
+  .rp-compositeur textarea { min-height: 100px; line-height: 1.45; }
+  .rp-pied > span { display: none; }
+  .rp-pied button:first-child { margin-left: -4px; }
+  .rp-options { margin-top: 11px; }
+  .rp-consigne textarea { font-size: 16px; }
+  .rp-options .ra-segments button { padding: 0 10px; }
+  .rp-resultat .rp-decisions { padding: 5px; }
+  .rp-decisions h3 { margin-block: 9px; font-size: 21px; }
+  .rp-exemples { gap: 6px; }
+  .rp-exemples button { font-size: 12px; padding-inline: 9px; }
+}
+@media (max-width: 385px) {
+  [data-planifier=true] .ra-entete small, .rp-pied button svg { display: none; }
+  .rp-saisie { padding: 0 12px 14px; }
+  .rp-saisie > label { font-size: 24px; }
+  .rp-saisie > p:first-of-type { font-size: 13px; }
+  .rp-fleur span { padding: 6px; border-radius: 10px; }
+  .rp-exemples button { font-size: 11px; padding-inline: 7px; }
+  .rp-options .ra-segments button { padding-inline: 9px; }
+  .rp-pied button { font-size: 12px; padding-inline: 6px; }
+}

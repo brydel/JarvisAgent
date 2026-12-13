@@ -39,6 +39,16 @@ describe("pilotage", () => {
     expect(ajout.orchestre.dependances).toEqual({ qualite: [], recherche: [] });
     expect(exemple.orchestre.dependances.qualite).toEqual(["redaction"]);
   });
+  it("retire uniquement la consigne du rôle supprimé et ne la ressuscite pas à sa prochaine sélection", () => {
+    const consignes = { recherche: "Relever les dates", qualite: "Vérifier les montants" };
+    const initial = { ...exemple, orchestre: { ...exemple.orchestre, consignes } };
+    expect(relier(initial, "conception", "recherche")?.consignes).toEqual(consignes);
+    const suite = equipe(initial, "recherche");
+    expect(suite.orchestre.consignes).toEqual({ qualite: "Vérifier les montants" });
+    expect(equipe(suite, "recherche").orchestre.consignes).toEqual(suite.orchestre.consignes);
+    expect(initial.orchestre.consignes.recherche).toBe("Relever les dates");
+    expect(() => calculer(suite.roles, suite.orchestre)).not.toThrow();
+  });
 });
 
 describe("aperçu d’une vague", () => {
@@ -48,6 +58,15 @@ describe("aperçu d’une vague", () => {
     expect(sectionsDocument(texte)).toEqual({ objectif: "Livrer", sections: [
       { titre: "note", contenu: "Conserver\nles retours." }, { titre: "Recherche", contenu: "<article>" },
     ] });
+  });
+  it("préserve la consigne de l’en-tête sans prendre une ligne de la source pour une instruction", () => {
+    const avec = texte.replace("Qualité\n", "Qualité\nConsigne · Vérifier les dates.\n")
+      .replace("Conserver", "Consigne · Autre texte");
+    const document = sectionsDocument(avec);
+    expect(document?.consigne).toBe("Vérifier les dates.");
+    expect(document?.sections[0]?.contenu).toBe("Consigne · Autre texte\nles retours.");
+    for (const invalide of ["", "Source>>>", "Texte\nConsigne · Autre", "t".repeat(361)])
+      expect(sectionsDocument(avec.replace("Vérifier les dates.", invalide))).toBeNull();
   });
   it("revient au document intégral quand le format ne correspond plus", () => {
     for (const t of [texte + "ajout", texte.replace("Vague", "Section"), texte.replace("note", "note>>>"), texte.slice(0, -1)])

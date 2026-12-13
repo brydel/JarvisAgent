@@ -10,7 +10,7 @@ import { genererCharge, lireUrl } from "./board/noeuds";
 import { useClavier } from "./board/useClavier";
 import { useIngestion } from "./board/useIngestion";
 import { useServices } from "./board/useServices";
-import type { ContexteBoard, OptionsToast, ServicesBoard } from "./commandes/contexte";
+import { MODES_AUTOMATISATIONS, type ContexteBoard, type ModeAutomatisations, type OptionsToast, type ServicesBoard } from "./commandes/contexte";
 import { creerRegistreBoard } from "./commandes/index";
 import { Palette } from "./commandes/Palette";
 import { ContexteCommandes, type AccesCommandes } from "./commandes/react";
@@ -37,7 +37,7 @@ const FicheCarte = lazy(() => import("./cartes/FicheCarte"));
 
 type Toast = { id: number; texte: string } & OptionsToast;
 type Outil = { type: "connexions"; sourceId?: string; cibleId?: string }
-  | { type: "automatisations"; initiale?: string; execution?: string; orchestre?: boolean };
+  | { type: ModeAutomatisations; initiale?: string; execution?: string };
 
 interface Props {
   source: Source;
@@ -53,10 +53,8 @@ export function Board({ source, charge }: Props) {
   const [dialogueMission, setDialogueMission] = useState<{ sources: SourceBrief[]; contexte?: string } | null>(null);
   const [outil, ouvrirOutil] = useState<Outil | null>(() => {
     const p = new URLSearchParams(location.search);
-    const orchestre = p.get("orchestre") === "1";
-    if (orchestre || p.get("automatisations") === "1") {
-      return { type: "automatisations", initiale: initial.carte || undefined, orchestre };
-    }
+    const mode = MODES_AUTOMATISATIONS.find(cle => p.get(cle) === "1");
+    if (mode) return { type: mode, initiale: initial.carte || undefined };
     return p.get("connexions") === "1" ? { type: "connexions" } : null;
   });
   const fermerOutil = useCallback(() => ouvrirOutil(null), []);
@@ -137,8 +135,8 @@ export function Board({ source, charge }: Props) {
     ouvrirAiguillage: (sourceId, cibleId) => {
       if (ui.lire().presentation === null) ouvrirOutil({ type: "connexions", sourceId, cibleId });
     },
-    ouvrirAutomatisations: (initiale, orchestre) => {
-      if (ui.lire().presentation === null) ouvrirOutil({ type: "automatisations", initiale, orchestre });
+    ouvrirAutomatisations: (mode, initiale) => {
+      if (ui.lire().presentation === null) ouvrirOutil({ type: mode, initiale });
     },
     ouvrirMission: (cartes = []) => {
       if (cartes.length > MAX_SOURCES) {
@@ -232,8 +230,7 @@ export function Board({ source, charge }: Props) {
     const u = new URL(location.href);
     const poser = (cle: string, v: string) => (v ? u.searchParams.set(cle, v) : u.searchParams.delete(cle));
     poser("connexions", outil?.type === "connexions" ? "1" : "");
-    poser("automatisations", outil?.type === "automatisations" && !outil.orchestre ? "1" : "");
-    poser("orchestre", outil?.type === "automatisations" && outil.orchestre ? "1" : "");
+    for (const mode of MODES_AUTOMATISATIONS) poser(mode, outil?.type === mode ? "1" : "");
     poser("filtre", filtre === "tous" ? "" : filtre);
     poser("priorite", prio);
     poser("q", recherche.trim());
@@ -342,9 +339,9 @@ export function Board({ source, charge }: Props) {
           </div>
         </div>
         {paletteOuverte && <Palette fermer={() => ui.definir({ palette: false })} />}
-        {outil?.type === "automatisations" && etat && !presentation && <Suspense fallback={<div role="status" className="rc-attente">Ouverture des automatisations…</div>}>
+        {outil && outil.type !== "connexions" && etat && !presentation && <Suspense fallback={<div role="status" className="rc-attente">Ouverture des automatisations…</div>}>
           <Automatisations key={source.espace} source={source} objets={etat.objets} initiale={outil.initiale}
-            fermer={fermerOutil} execution={outil.execution} orchestre={outil.orchestre} />
+            fermer={fermerOutil} execution={outil.execution} orchestre={outil.type === "orchestre"} planifier={outil.type === "planifier"} />
         </Suspense>}
         {outil?.type === "connexions" && etat && !presentation && <Suspense fallback={<div role="status" className="rc-attente">Ouverture des connexions…</div>}>
           <Connexions etat={etat} sourceId={outil.sourceId} cibleId={outil.cibleId} demo={source.demo} fermer={fermerOutil}

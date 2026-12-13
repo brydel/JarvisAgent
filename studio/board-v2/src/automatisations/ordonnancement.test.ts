@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculer } from "./ordonnancement";
+import { calculer, consigneValide } from "./ordonnancement";
 import type { ConfigurationOrchestre, RoleAuto } from "./types";
 
 const roles: RoleAuto[] = ["qualite", "conception", "recherche", "redaction"];
@@ -9,6 +9,31 @@ const config: ConfigurationOrchestre = {
 };
 
 describe("ordonnancement documentaire", () => {
+  it("accepte des consignes facultatives et compte les caractères Unicode sans influer sur les vagues", () => {
+    const attendu = calculer(roles, config);
+    expect(calculer(roles, { ...config, consignes: {} })).toEqual(attendu);
+    expect(calculer(roles, { ...config, consignes: { redaction: "🌿".repeat(360), recherche: "É" } })).toEqual(attendu);
+    expect(consigneValide("Vérifier les prix et les dates.")).toBe(true);
+    for (const recherche of ["", " ", " début", "fin ", "un\nretour", "un\tonglet", "a\u00a0b", "a\u200bb", "a\udfffb",
+      "🌿".repeat(361), 3, null, [], {}]) {
+      expect(consigneValide(recherche)).toBe(false);
+      expect(() => calculer(roles, { ...config, consignes: { recherche } } as ConfigurationOrchestre)).toThrow(/consigne/i);
+    }
+  });
+
+  it("n’accepte que des consignes explicites correspondant à des rôles sélectionnés", () => {
+    const solo = { ...config, dependances: { recherche: [] }, budget: 1 };
+    let lectures = 0;
+    for (const consignes of [null, undefined, [], "un texte", { qualite: "Contrôler" }, { inconnu: "Contrôler" },
+      JSON.parse('{"__proto__":"Contrôler"}'), { constructor: "Contrôler" }, Object.create({ recherche: "Héritée" }),
+      { [Symbol()]: "Masquée" }, { get recherche() { lectures++; return "Accesseur"; } }]) {
+      expect(() => calculer(["recherche"], { ...solo, consignes })).toThrow(/consigne/i);
+    }
+    expect(lectures).toBe(0);
+    expect(() => calculer(roles, Object.assign(Object.create({ consignes: {} }), config))).toThrow();
+    expect(() => calculer(roles, { ...config, dependances: Object.create(config.dependances) })).toThrow();
+  });
+
   it("privilégie le chemin critique même si les rôles sont choisis à rebours", () => {
     const avant = structuredClone({ roles, config });
     expect(calculer(roles, config)).toEqual({

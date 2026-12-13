@@ -1,22 +1,45 @@
 import type { CalculOrchestre, ConfigurationOrchestre, RoleAuto } from "./types";
 
 const ROLES = new Set<RoleAuto>(["recherche", "conception", "redaction", "qualite"]);
+const REQUIS = ["dependances", "parallele", "budget", "autonomie"];
+
+/** Accepter les champs de données JSON uniquement, sans héritage personnalisé ni accesseur. */
+export function champsValides(objet: unknown, admis: readonly string[]): boolean {
+  if (!objet || typeof objet !== "object" || Array.isArray(objet)) return false;
+  const prototype = Object.getPrototypeOf(objet);
+  if (prototype !== Object.prototype && prototype !== null) return false;
+  return Reflect.ownKeys(objet).every(cle => {
+    if (typeof cle !== "string" || !admis.includes(cle)) return false;
+    const champ = Object.getOwnPropertyDescriptor(objet, cle);
+    return !!champ?.enumerable && "value" in champ;
+  });
+}
+
+/** Même décompte Unicode et mêmes caractères imprimables que str.isprintable() côté serveur. */
+export function consigneValide(texte: unknown): texte is string {
+  return typeof texte === "string" && texte.length > 0 && texte === texte.trim() &&
+    Array.from(texte).length <= 360 && !/(?! )[\p{C}\p{Z}]/u.test(texte);
+}
 
 function verifier(roles: RoleAuto[], config: ConfigurationOrchestre) {
   if (!Array.isArray(roles) || roles.length < 1 || roles.length > 4 ||
     new Set(roles).size !== roles.length || [...roles].some(r => !ROLES.has(r)))
     throw new Error("Sélectionnez un à quatre rôles distincts.");
-  if (!config || typeof config !== "object" || Array.isArray(config) || Object.keys(config).length !== 4 ||
-    !["dependances", "parallele", "budget", "autonomie"].every(c => Object.hasOwn(config, c)))
+  if (!champsValides(config, [...REQUIS, "consignes"]) || !REQUIS.every(c => Object.hasOwn(config, c)))
     throw new Error("Configuration de l’orchestre invalide.");
+  if (Object.hasOwn(config, "consignes")) {
+    if (!champsValides(config.consignes, roles))
+      throw new Error("Seuls les rôles sélectionnés peuvent recevoir une consigne.");
+    if (!Object.values(config.consignes!).every(consigneValide))
+      throw new Error("Une consigne doit comporter de 1 à 360 caractères imprimables sur une ligne, sans espace au début ni à la fin.");
+  }
   const { parallele, budget, autonomie, dependances } = config;
   if (!Number.isInteger(parallele) || parallele < 1 || parallele > 4)
     throw new Error("Le nombre de rôles en parallèle doit être compris entre 1 et 4.");
   if (!Number.isInteger(budget) || budget < roles.length || budget > 3 * roles.length)
     throw new Error("Le budget doit prévoir entre " + roles.length + " et " + (3 * roles.length) + " essais.");
   if (autonomie !== "vague" && autonomie !== "parcours") throw new Error("Mode de validation inconnu.");
-  if (!dependances || typeof dependances !== "object" || Array.isArray(dependances) ||
-    Object.keys(dependances).length !== roles.length || roles.some(r => !Object.hasOwn(dependances, r)))
+  if (!champsValides(dependances, roles) || roles.some(r => !Object.hasOwn(dependances, r)))
     throw new Error("Renseignez les dépendances de chaque rôle sélectionné.");
   for (const role of roles) {
     const precedents = dependances[role];

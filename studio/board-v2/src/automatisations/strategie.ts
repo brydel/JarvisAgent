@@ -31,7 +31,12 @@ export function equipe(plan: PlanOrchestre, role: RoleAuto): PlanOrchestre {
   const dependances: ConfigurationOrchestre["dependances"] = {};
   for (const r of roles) dependances[r] = (config.dependances[r] ?? []).filter(p => roles.includes(p));
   const budget = Math.max(roles.length, Math.min(roles.length * 3, config.budget + (inclus ? -1 : 1)));
-  return { ...plan, roles, orchestre: { ...config, dependances, budget } };
+  const orchestre = { ...config, dependances, budget };
+  if (inclus && config.consignes) {
+    orchestre.consignes = { ...config.consignes };
+    delete orchestre.consignes[role];
+  }
+  return { ...plan, roles, orchestre };
 }
 
 export function relier(plan: PlanOrchestre, cible: RoleAuto, source: RoleAuto): ConfigurationOrchestre | null {
