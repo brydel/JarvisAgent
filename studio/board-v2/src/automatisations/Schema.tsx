@@ -59,7 +59,7 @@ function dessiner(zone: HTMLElement, plan: PlanOrchestre, vagues: RoleAuto[][]):
 
 export function Schema({ plan, calcul, source, execution, selection, choisir }: Props) {
   const zone = useRef<HTMLDivElement>(null);
-  const positions = useRef(new Map<string, number[]>());
+  const positions = useRef(new Map<string, { x: number; y: number; largeur: number }>());
   const [traits, tracer] = useState<Trait[]>([]);
   const [critique, surligner] = useState(false);
   const graphe = JSON.stringify([calcul.vagues, plan.orchestre.dependances]);
@@ -69,11 +69,12 @@ export function Schema({ plan, calcul, source, execution, selection, choisir }: 
     const reduire = matchMedia("(prefers-reduced-motion: reduce)").matches;
     positions.current = new Map();
     for (const carte of el.querySelectorAll<HTMLElement>("button[data-noeud]")) {
-      const id = carte.dataset.noeud!, x = carte.offsetLeft, y = carte.offsetTop;
+      const id = carte.dataset.noeud!, largeur = carte.offsetWidth;
+      const x = carte.offsetLeft + largeur / 2, y = carte.offsetTop;
       const ancien = avant.get(id);
-      positions.current.set(id, [x, y]);
-      if (!reduire && ancien && (ancien[0] !== x || ancien[1] !== y)) {
-        const origine = "translate(" + (ancien[0]! - x) + "px," + (ancien[1]! - y) + "px)";
+      positions.current.set(id, { x, y, largeur });
+      if (!reduire && ancien && largeur > 0 && (ancien.x !== x || ancien.y !== y)) {
+        const origine = "translate(" + (ancien.x - x) + "px," + (ancien.y - y) + "px) scaleX(" + (ancien.largeur / largeur) + ")";
         carte.animate([{ transform: origine }, { transform: "none" }], { duration: 230, easing: "cubic-bezier(.2,.8,.3,1)" });
       }
     }

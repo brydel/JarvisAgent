@@ -4,7 +4,7 @@
   padding: 0 28px 24px 24px; gap: 30px;
 }
 .ro-schema {
-  min-width: 0; border: 1px solid var(--rl-filet); border-radius: 21px; container-type: inline-size;
+  min-width: 0; border: 1px solid var(--rl-filet); border-radius: 21px; container-type: inline-size; overflow: clip;
   display: flex; flex-direction: column; justify-content: space-between; gap: 15px; padding: 14px 0;
   background: radial-gradient(ellipse at 52% 22%, var(--rl-halo), transparent 66%),
     radial-gradient(ellipse at 52% 82%, color-mix(in srgb,var(--rl-petale) 6%,transparent),transparent 60%),
@@ -86,6 +86,8 @@
 @container (max-width: 315px) {
   .ro-rangee { gap: 5px; }
   .ro-rangee[data-n="2"] [data-noeud] { gap: 4px; padding: 5px; }
+  .ro-rangee[data-n="4"] { width: calc(100% + 8px); gap: 3px; }
+  .ro-rangee[data-n="4"] strong { letter-spacing: -.03em; }
   .ro-rangee .ra-embleme { width: 25px; height: 28px; }
   .ro-rangee .ra-embleme svg { width: 15px; }
   .ro-rangee strong { font-size: 12px; }

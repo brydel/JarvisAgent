@@ -73,6 +73,27 @@ for (const width of [320, 390, 1440]) {
   });
 }
 
+test("À 320 px, passer de quatre vagues à quatre rôles en parallèle garde les titres lisibles", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto(demo + "&orchestre=1");
+  const d = dialogue(page);
+  await bouton(d, "Réduire le parallélisme").click();
+  await expect(d.locator(".ro-rangee")).toHaveCount(4);
+  await verifierDimensions(page);
+  for (const [role, parents] of [["Rédaction", ["Recherche", "Conception"]], ["Qualité", ["Rédaction"]]] as const) {
+    await bouton(d, "Configurer " + role).click();
+    for (const parent of parents) await bouton(d, "Recevoir " + parent).click();
+    await bouton(d, "Pilotage").click();
+  }
+  for (let i = 0; i < 3; i++) await bouton(d, "Augmenter le parallélisme").click();
+  await expect(d.locator(".ro-rangee")).toHaveCount(1);
+  const titres = d.locator(".ro-rangee strong");
+  await expect(titres).toHaveCount(4);
+  expect(await titres.evaluateAll(liste => liste.filter(t => t.scrollWidth > t.clientWidth + 1).map(t => t.textContent))).toEqual([]);
+  await verifierDimensions(page);
+});
+
 test("Le pilotage permet de limiter le parallélisme, régler les dépendances et confirmer le parcours entier", async ({ page }) => {
   await page.goto(demo + "&orchestre=1");
   const d = dialogue(page);
