@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import {
   ArrowDownLeft, ArrowUpRight, ChevronRight, CircleCheck, ClipboardList, FileText, Folder, Image,
-  Link2, Music, NotebookPen, Orbit, StickyNote, Users, Video,
+  Link2, MessagesSquare, Music, NotebookPen, Orbit, StickyNote, Users, Video,
 } from "lucide-react";
 import { useStudioNavigation } from "../product/routing";
 import { TYPES } from "../board/brief";
@@ -13,6 +13,7 @@ import { statutAgent } from "../nodes/CartesVivantes";
 import { EFFETS } from "../relations/effets";
 import type { MissionResume, ObjetBoard, TypeObjet } from "../types";
 import { cartesProches } from "./etat";
+import { origineConversation } from "./conversation";
 
 export const modifiable = (o: ObjetBoard) => ["texte", "note", "adhesif", "texte_libre"].includes(o.type);
 export const titre = (o: ObjetBoard) => o.meta.titre || o.mission?.objectif || o.asset?.nom || o.meta.libelle || TYPES[o.type];
@@ -97,6 +98,7 @@ function CarteLiee({ objet, etiquette, entrant, ouvrir }: {
 
 export function MemoireCarte({ objet, etat, ouvrir }: Props) {
   const { aller } = useStudioNavigation();
+  const origine = origineConversation(objet);
   const mission = objet.mission?.id || objet.meta.livrable_de;
   const [plus, voir] = useState(false);
   const { proches, liens } = useMemo(() => {
@@ -120,6 +122,9 @@ export function MemoireCarte({ objet, etat, ouvrir }: Props) {
   }, [objet, etat]);
 
   return <div className="rc-memoire rc-defile">
+    {origine && <button type="button" className="rc-lien rc-origine"
+      onClick={() => aller("conversations", { fil: origine.fil, tour: origine.tour })}>
+      <MessagesSquare size={16} aria-hidden/>Conversation d’origine<ArrowUpRight size={15} aria-hidden/></button>}
     {mission && <button className="rc-lien" onClick={() => aller("missions", { mission })}>
       <Orbit size={16}/>Suivre la mission<ArrowUpRight size={15}/></button>}
     {objet.meta.jarvis_resume && <section><h3><Orbit size={16}/>Dernière analyse</h3><p>{objet.meta.jarvis_resume}</p></section>}

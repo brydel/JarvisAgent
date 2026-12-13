@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import {
   BarChart3, Bot, ChevronRight, Ellipsis, Folder, History, Home, Layers, LayoutGrid, Library,
-  Moon, Search, Settings, Sun, X,
+  MessagesSquare, Moon, Search, Settings, Sun, X,
 } from "lucide-react";
 import type { Source } from "../api";
 import type { EspaceBoard } from "../types";
@@ -24,6 +24,7 @@ const systemeClair = () => Boolean(systeme?.matches);
 const principales = [
   ["board", "Board", LayoutGrid],
   ["missions", "Missions", Layers],
+  ["conversations", "Conversations", MessagesSquare],
   ["fichiers", "Fichiers", Folder],
 ] as const;
 
@@ -59,8 +60,8 @@ function Sections() {
     {index >= 0 && <i key={vue} aria-hidden="true" style={style}
       className={origine >= 0 && origine !== index ? "rw-capsule rw-glisse" : "rw-capsule"}/>}
     {principales.map(([cle, nom, Icone]) =>
-      <button key={cle} type="button" aria-current={vue === cle ? "page" : undefined}
-        onClick={() => ouvrirSection(cle)}><Icone aria-hidden/><span>{nom}</span></button>)}
+      <button key={cle} type="button" aria-label={nom} aria-current={vue === cle ? "page" : undefined}
+        onClick={() => ouvrirSection(cle)}><Icone aria-hidden/><span>{nom}</span>{cle === "conversations" && <span className="rw-court">Discuter</span>}</button>)}
   </nav>;
 }
 

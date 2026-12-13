@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, useRef, type ReactNode } from "react";
 
-export const VUES = ["projets", "accueil", "board", "agents", "missions", "connaissances", "references", "fichiers", "analytique", "configuration"] as const;
+export const VUES = ["projets", "accueil", "board", "agents", "missions", "conversations", "connaissances", "references", "fichiers", "analytique", "configuration"] as const;
 export type Vue = typeof VUES[number];
 function lireVue(): Vue {
   const v = new URLSearchParams(location.search).get("vue");
@@ -27,6 +27,7 @@ const Navigation = createContext<NavigationStudio>({
 const reprise: Partial<Record<Vue, string[]>> = {
   board: ["carte", "filtre", "priorite", "q"],
   fichiers: ["fichier", "session", "journal", "ref", "observation", "sources"],
+  conversations: ["fil", "carte", "tour"],
   missions: ["mission", "tentative", "etape", "evenement"],
 };
 function cible(vue: Vue, recherche: string): Destination {
@@ -86,7 +87,7 @@ export const useStudioNavigation = () => useContext(Navigation);
 export function urlStudio(vue: Vue, extras: Record<string, string> = {}): URL {
   const u = new URL(location.href);
   u.searchParams.set("vue", vue);
-  for (const key of ["carte", "filtre", "q", "priorite", "agent", "ref", "fragment", "observation", "fichier", "sources", "journal", "session", "mission", "tentative", "etape", "evenement"]) {
+  for (const key of ["carte", "fil", "tour", "filtre", "q", "priorite", "agent", "ref", "fragment", "observation", "fichier", "sources", "journal", "session", "mission", "tentative", "etape", "evenement"]) {
     u.searchParams.delete(key);
   }
   for (const [key, value] of Object.entries(extras)) u.searchParams.set(key, value);

@@ -13,6 +13,7 @@ function espaceDeLUrl(p: URLSearchParams): string {
   const nom = (p.get("espace") ?? "").replace(/[^\p{L}\p{M}\p{N}\p{P}\p{S} ]/gu, "").trim();
   return Array.from(nom).slice(0, 80).join("") || "accueil";
 }
+const Conversations = lazy(() => import("./conversations/Conversations"));
 const CentreMissions = lazy(() => import("./commandement/CentreMissions"));
 const Projets = lazy(() => import("./product/ProjetsAccueil"));
 const Workspace = lazy(() => import("./product/BoardWorkspace"));
@@ -29,6 +30,7 @@ function Pages({ source: origine, charge }: { source: Source; charge?: number })
   const espace = espaceDeLUrl(parametres);
   const source = useMemo(() => origine.demo ? sourceProjetDemo(origine, espace)
     : espace === origine.espace ? origine : new SourceReelle(espace), [origine, espace]);
+  if (vue === "conversations") return <Suspense fallback={<div className="p-loading" role="status">Ouverture des conversations</div>}><Conversations key={source.espace} source={source}/></Suspense>;
   if (vue === "missions") return <Suspense fallback={<div className="p-loading" role="status">Ouverture des missions</div>}><CentreMissions key={source.espace} source={source}/></Suspense>;
   if (vue === "projets") return <Suspense fallback={<div className="p-loading" role="status">Ouverture des projets</div>}><Projets source={source}/></Suspense>;
   if (vue === "fichiers") return <Suspense fallback={<div className="p-loading" role="status">Ouverture du graphe de mémoire</div>}><Fichiers key={source.espace} source={source}/></Suspense>;

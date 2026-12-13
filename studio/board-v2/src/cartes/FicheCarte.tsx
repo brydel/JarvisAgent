@@ -1,12 +1,15 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
-  ArrowLeft, Check, ChevronRight, Crosshair, History, Layers, LockKeyhole, MessageCircle, Orbit, Pencil, X,
+  ArrowLeft, Check, ChevronRight, CircleCheck, Crosshair, History, Layers, LockKeyhole, MessageCircle,
+  MessagesSquare, Orbit, Pencil, RotateCcw, X,
 } from "lucide-react";
 import { ErreurApi, type Source, type VersionCarte } from "../api";
 import { TYPES } from "../board/brief";
 import type { Instantane } from "../donnees/store";
 import { dateHeure } from "../lib/format";
+import { useStudioNavigation } from "../product/routing";
 import type { ObjetBoard } from "../types";
+import { changerStatut, origineConversation } from "./conversation";
 import { FilCarte } from "./FilCarte";
 import { ContenuCarte, MemoireCarte, icone, modifiable, titre } from "./MemoireCarte";
 import { Comparaison, VersionsCarte } from "./VersionsCarte";
@@ -59,6 +62,10 @@ function Feuillet({ objet, source, etat, fermer, ouvrir, retour, localiser, prop
   objet: ObjetBoard; ouvrir: (id: string) => void; retour?: () => void; sortie: { current: () => void };
 }) {
   const ongletId = useId();
+  const { aller } = useStudioNavigation();
+  const origine = origineConversation(objet);
+  const tache = origine?.nature === "tache" ? origine : null;
+  const terminee = tache?.statut === "terminé";
   const [onglet, activer] = useState<Onglet>("memoire");
   const [edition, editer] = useState<Edition | null>(null);
   const [choix, choisir] = useState<VersionCarte | null>(null);
@@ -94,6 +101,23 @@ function Feuillet({ objet, source, etat, fermer, ouvrir, retour, localiser, prop
     choisir(null);
     signaler("");
   }
+
+  async function basculerTache() {
+    if (!tache || verrou.current || objet.verrouille || edition || comparaison) return;
+    verrou.current = true;
+    patienter(true);
+    signaler("");
+    informer("");
+    try {
+      const erreur = await changerStatut(objet, source, repos, actualiser);
+      if (erreur) signaler(erreur);
+      else informer(terminee ? "Tâche rouverte" : "Tâche terminée");
+    } finally {
+      verrou.current = false;
+      patienter(false);
+    }
+  }
+
   // Ne jamais substituer la version courante à celle qui a servi à ouvrir l’éditeur.
   async function ecrire() {
     if (verrou.current || objet.verrouille || (!edition && !comparaison)) return;
@@ -127,10 +151,15 @@ function Feuillet({ objet, source, etat, fermer, ouvrir, retour, localiser, prop
       {retour && <button type="button" className="rc-rond" aria-label="Fiche précédente" onClick={retour} disabled={!!edition || attente}><ArrowLeft size={19}/></button>}
       <span className="rc-embleme"><Icone size={20}/></span>
       <span className="rc-projet">{source.espace}</span><ChevronRight className="rc-separateur" size={14}/>
-      <span className="rc-type">{TYPES[objet.type]}</span>
+      <span className="rc-type">{origine?.nature === "decision" ? "Décision" : TYPES[objet.type]}</span>
       {onglet !== "memoire" && !comparaison && <span className="rc-titre-mobile" title={titre(objet)}>{titre(objet)}</span>}
       {source.demo && <span className="rc-demo">Démo</span>}
       <div className="rc-actions">
+        <button type="button" className="rc-bouton rc-discuter" aria-label="En discuter" title="En discuter"
+          disabled={!!edition || attente || !!comparaison}
+          onClick={() => aller("conversations", { carte: objet.id, fil: "nouveau" })}>
+          <MessagesSquare size={17} aria-hidden/><span>En discuter</span>
+        </button>
         <button type="button" className="rc-bouton rc-accent" aria-label="Préparer une mission avec cette carte"
           disabled={!!edition || attente || !!comparaison} onClick={() => proposer(objet)}><Orbit size={17}/>Mission</button>
         <button type="button" className="rc-rond" aria-label="Fermer la fiche" disabled={attente} onClick={fermerFiche}><X size={19}/></button>
@@ -141,6 +170,7 @@ function Feuillet({ objet, source, etat, fermer, ouvrir, retour, localiser, prop
         <div className="rc-infos">
           {objet.priorite && <span className="rc-priorite">{objet.priorite}</span>}
           <span>{dateHeure(objet.maj)}</span>
+          {tache && <span className="rc-statut-tache" data-terminee={terminee}>{terminee ? "Terminée" : "À faire"}</span>}
           {!!objet.verrouille && <LockKeyhole size={15} aria-label="Carte verrouillée"/>}
           {texte && !edition && !comparaison && !objet.verrouille && <button type="button" className="rc-lien"
             aria-label="Modifier le texte" onClick={() => {
@@ -185,9 +215,15 @@ function Feuillet({ objet, source, etat, fermer, ouvrir, retour, localiser, prop
             {objet.meta.tags?.length ? <div className="rc-etiquettes">{objet.meta.tags.map((t, i) => <span key={i}>#{t}</span>)}</div> : null}
           </div>
           <footer className="rc-pied">
-            <button type="button" className="rc-lien" onClick={() => localiser(objet.parent_id || objet.id)}>
+            <button type="button" className="rc-lien" disabled={attente} onClick={() => localiser(objet.parent_id || objet.id)}>
               <Crosshair size={16}/>{objet.parent_id ? "Voir le dossier" : "Voir sur le Board"}
             </button>
+            {tache && <button type="button" className="rc-bouton rc-terminer" onClick={basculerTache}
+              aria-label={terminee ? "Rouvrir la tâche" : "Terminer la tâche"}
+              aria-busy={attente} disabled={attente || !!objet.verrouille}>
+              {terminee ? <RotateCcw size={16} aria-hidden/> : <CircleCheck size={16} aria-hidden/>}
+              {terminee ? "Rouvrir" : "Terminer"}
+            </button>}
             {texte && <button type="button" className="rc-lien" onClick={() => changer("versions")}><History size={15}/>Version {objet.version}</button>}
           </footer>
         </>}
@@ -205,11 +241,11 @@ function Feuillet({ objet, source, etat, fermer, ouvrir, retour, localiser, prop
           aria-controls={ongletId} id={ongletId + cle} tabIndex={cle === onglet ? 0 : -1} disabled={attente || !!edition}
           onClick={() => changer(cle)}><Symbole size={15} aria-hidden/>{nom}</button>)}
       </div>
-      <div className="rc-aside" role="tabpanel" id={ongletId} aria-labelledby={ongletId + onglet}>
-        {onglet === "memoire" && <div className="rc-volet" inert={!!edition}><MemoireCarte objet={objet} etat={etat} ouvrir={ouvrir}/></div>}
+      <div className="rc-aside" role="tabpanel" id={ongletId} aria-labelledby={ongletId + onglet} inert={!!edition || attente}>
+        {onglet === "memoire" && <div className="rc-volet"><MemoireCarte objet={objet} etat={etat} ouvrir={ouvrir}/></div>}
         {onglet === "discussion" && <FilCarte actualiser={actualiser} source={source} objet={objet} tick={tick} brouillons={brouillons}
           proposer={commentaire => proposer(objet, commentaire)}/>}
-        {onglet === "versions" && <div className="rc-volet" inert={attente}>
+        {onglet === "versions" && <div className="rc-volet">
           <VersionsCarte source={source} objet={objet} choix={choix} choisir={v => { signaler(""); choisir(v); }}/>
         </div>}
       </div>
