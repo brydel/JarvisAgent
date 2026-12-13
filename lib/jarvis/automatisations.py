@@ -125,6 +125,9 @@ def _enregistrer(c, tenant, espace, plan, version, par, now):
                   (tenant, espace, o["id"])).fetchone()
     if version != (a["version"] if a else 0):
         raise MissionError("conflit", "L’automatisation a changé. Actualisez avant de l’enregistrer.")
+    # Une preuve retirée ne doit jamais empêcher de suspendre le plan existant.
+    if plan["active"] or not a or plan != {**_plan(a), "active": False}:
+        orchestre.resoudre_memoire(c, tenant, espace, plan, verrou=True)
     if plan["active"] and not (a and a["active"]):
         n = c.execute("SELECT COUNT(*) AS n FROM board_automatisations WHERE tenant_id=? AND espace=? AND active=1",
                       (tenant, espace)).fetchone()["n"]
@@ -166,6 +169,10 @@ def _preparer(c, a, o, cle, now, *, par="moteur", version=None):
     instantane = {"plan": plan, "version": a["version"], "empreinte": _empreinte(o)}
     if "orchestre" in plan:
         instantane["calcul"] = orchestre.calculer(plan["roles"], plan["orchestre"])
+        # Un déclencheur interne prépare seulement une validation. Sa transaction de carte ou de mission
+        # doit aboutir même si une preuve a disparu. La lecture affichera alors le motif sans document.
+        if version is not None:
+            orchestre.resoudre_memoire(c, tenant, a["espace"], plan, verrou=True)
         instantane["continu"] = False
     c.execute("INSERT INTO board_executions (id,tenant_id,espace,automatisation_id,cle,statut,etape,version,"
               "instantane,missions,cree,maj) VALUES (?,?,?,?,?,?,0,1,?,'[]',?,?)",
