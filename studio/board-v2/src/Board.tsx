@@ -31,6 +31,7 @@ import { indexDe, sousLePoint } from "./outils/espace";
 import type { DonneesNoeud, EtatBoard, ObjetBoard } from "./types";
 
 const FilCarte = lazy(() => import("./cartes/FilCarte").then(m => ({ default: m.FilCarte })));
+const Connexions = lazy(() => import("./relations/Connexions"));
 const FicheCarte = lazy(() => import("./cartes/FicheCarte"));
 
 type Toast = { id: number; texte: string } & OptionsToast;
@@ -47,6 +48,8 @@ export function Board({ source, charge }: Props) {
   const [prio, setPrio] = useState(initial.priorite);
   const [recherche, setRecherche] = useState(initial.q);
   const [dialogueMission, setDialogueMission] = useState<{ sources: SourceBrief[]; contexte?: string } | null>(null);
+  const [connexion, ouvrirConnexion] = useState<{ sourceId?: string; cibleId?: string } | null>(() =>
+    new URLSearchParams(location.search).get("connexions") === "1" ? {} : null);
   const [fiche, ouvrirFiche] = useState<string | null>(null);
   const brouillons = useRef(new Map<string, string>());
   const preparerDepuisCarte = useCallback((carte: ObjetBoard, commentaire?: string) => {
@@ -112,6 +115,9 @@ export function Board({ source, charge }: Props) {
   const b = useServices({
     source, store, file, sync, creerObjet, rf, historique: registre.historique, toast,
     ouvrirFiche,
+    ouvrirAiguillage: (sourceId, cibleId) => {
+      if (ui.lire().presentation === null) ouvrirConnexion({ sourceId, cibleId });
+    },
     ouvrirMission: (cartes = []) => {
       if (cartes.length > MAX_SOURCES) {
         toast("Sélectionne au maximum " + MAX_SOURCES + " sources pour une mission");
@@ -203,12 +209,13 @@ export function Board({ source, charge }: Props) {
   useEffect(() => {
     const u = new URL(location.href);
     const poser = (cle: string, v: string) => (v ? u.searchParams.set(cle, v) : u.searchParams.delete(cle));
+    poser("connexions", connexion ? "1" : "");
     poser("filtre", filtre === "tous" ? "" : filtre);
     poser("priorite", prio);
     poser("q", recherche.trim());
     poser("carte", selection.length === 1 ? selection[0]! : "");
     if (u.href !== location.href) history.replaceState(history.state, "", u);
-  }, [filtre, prio, recherche, selection]);
+  }, [filtre, prio, recherche, selection, connexion]);
 
   const carteRestauree = useRef(false);
   useEffect(() => {
@@ -311,6 +318,17 @@ export function Board({ source, charge }: Props) {
           </div>
         </div>
         {paletteOuverte && <Palette fermer={() => ui.definir({ palette: false })} />}
+        {connexion && etat && !presentation && <Suspense fallback={<div role="status" className="rc-attente">Ouverture des connexions…</div>}>
+          <Connexions etat={etat} {...connexion} demo={source.demo} fermer={() => ouvrirConnexion(null)}
+            rafraichir={ids => sync.lireMaintenant(ids)}
+            enregistrer={async (regle, cartes) => {
+              await file.repos();
+              const reponse = await source.aiguiller(regle);
+              await sync.lireMaintenant(cartes, reponse.liens);
+              ouvrirConnexion(null);
+              toast(regle.critere ? "Règle enregistrée" : "Règle retirée, liens simples conservés");
+            }}/>
+        </Suspense>}
         {fiche && etat && <Suspense fallback={<div role="status" className="rc-attente">Ouverture de la fiche…</div>}>
           <FicheCarte id={fiche} etat={etat} source={source} tick={tick} brouillons={brouillons.current}
             fermer={() => ouvrirFiche(null)} localiser={id => { ouvrirFiche(null); inspecterCarte(id); }}

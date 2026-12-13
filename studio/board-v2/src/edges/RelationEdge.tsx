@@ -3,11 +3,25 @@ import { memo, useState } from "react";
 import {
   BaseEdge, EdgeLabelRenderer, Position, getBezierPath, useInternalNode, useReactFlow, type Edge, type EdgeProps, type InternalNode,
 } from "@xyflow/react";
-import { ArrowRightToLine, CircleCheck, CircleDashed, Link2, Lock, X } from "lucide-react";
+import { ArrowRightToLine, Check, CircleCheck, CircleDashed, GitFork, Link2, Lock, X } from "lucide-react";
 import { contourDe } from "../outils/fleche";
 import { pointSurContour } from "../outils/geometrie";
 import { etiquetteParlante, libelleUtile, type EtatFleche, type LectureFleche } from "../relations/effets";
 import type { CoteLien, DonneesNoeud, StyleLien } from "../types";
+import "./aiguillage.css";
+
+export interface BrancheLien {
+  branche: "oui" | "non";
+  etat: "active" | "inactive" | "indeterminee";
+  aide: string;
+  /** Pour espacer les boutons quand deux liens automatiques sortent du même côté. */
+  cibleOui?: string;
+  ouvrir(source: string, cible: string): void;
+}
+
+export function couleurBranche(etat: BrancheLien["etat"]) {
+  return etat === "active" ? "var(--edge-alimente)" : "var(--edge-default)";
+}
 
 export interface DonneesLien extends Record<string, unknown> {
   libelle: string;
@@ -19,6 +33,7 @@ export interface DonneesLien extends Record<string, unknown> {
   cotes?: { s: CoteLien; sf: number; t: CoteLien; tf: number; c?: number; lt?: number };
   /** ce que la relation fait en ce moment, lu dans le résumé calculé par le serveur (relations/effets.ts) */
   lecture?: LectureFleche;
+  aiguillage?: BrancheLien;
 }
 
 /** Un rendu distinct par type de relation : couleur ET tracé (le type se lit aussi sans la couleur). L'EFFET du
@@ -92,18 +107,61 @@ function bord(a: InternalNode, b: InternalNode): { x: number; y: number; cote: P
   return { x: ca.x + dx * s, y: ca.y + dy * s, cote };
 }
 
+function tracer(s: InternalNode, t: InternalNode, c?: DonneesLien["cotes"]) {
+  const a = c ? ancre(s, c.s, c.sf) : bord(s, t), b = c ? ancre(t, c.t, c.tf) : bord(t, s);
+  return getBezierPath({ sourceX: a.x, sourceY: a.y, sourcePosition: a.cote,
+    targetX: b.x, targetY: b.y, targetPosition: b.cote, curvature: c?.c ?? 0.35 });
+}
+
+/** En cas de chevauchement seulement, chercher une autre place sur la courbe « Non ». */
+function espacer(chemin: string, x: number, y: number, source: InternalNode, cibleOui: InternalNode): [number, number] {
+  const [, sx, sy] = tracer(source, cibleOui);
+  const libre = (px: number, py: number) => Math.abs(px - sx) >= 82 || Math.abs(py - sy) >= 42;
+  if (libre(x, y)) return [x, y];
+  for (const fraction of [0.75, 0.25]) {
+    const p = pointSur(chemin, fraction, x, y);
+    if (libre(...p)) return p;
+  }
+  return [x, sy + (y < sy ? -42 : 42)];
+}
+
 export const RelationEdge = memo(function RelationEdge({ id, source, target, data, selected, markerEnd }: EdgeProps<Edge<DonneesLien>>) {
   const s = useInternalNode(source);
   const t = useInternalNode(target);
   const [edition, setEdition] = useState(false);
   const [valeur, setValeur] = useState(data?.libelle ?? "");
-  const { deleteElements } = useReactFlow();
+  const { deleteElements, getInternalNode } = useReactFlow();
   const niveau = useNiveauDetail();
   if (!s || !t || !data) return null;
   const c = data.cotes;
-  const a = c ? ancre(s, c.s, c.sf) : bord(s, t), b = c ? ancre(t, c.t, c.tf) : bord(t, s);
-  const [chemin, cx, cy] = getBezierPath({ sourceX: a.x, sourceY: a.y, sourcePosition: a.cote, targetX: b.x, targetY: b.y, targetPosition: b.cote, curvature: c?.c ?? 0.35 });
-  const [lx, ly] = pointSur(chemin, c?.lt, cx, cy);
+  const [chemin, cx, cy] = tracer(s, t, c);
+  const branche = data.aiguillage;
+  const voisine = niveau === 0 && !data.estompe && branche?.cibleOui ? getInternalNode(branche.cibleOui) : undefined;
+  const [lx, ly] = voisine ? espacer(chemin, cx, cy, s, voisine) : pointSur(chemin, c?.lt, cx, cy);
+  if (branche) {
+    const active = branche.etat === "active";
+    const Icone = active ? Check : GitFork;
+    return (
+      <>
+        <BaseEdge id={id} path={chemin} markerEnd={markerEnd} interactionWidth={18}
+          className={`relation branche-${branche.etat}`}
+          style={{ stroke: couleurBranche(branche.etat), strokeWidth: (active ? 3.6 : 2.6) + (selected ? 0.9 : 0),
+            strokeDasharray: active ? undefined : "4 7", strokeLinecap: "round", opacity: active || selected ? 1 : 0.72 }} />
+        {!data.estompe && niveau === 0 && (
+          <EdgeLabelRenderer>
+            <button type="button" className="aiguillage-lien nodrag nopan" data-branche={branche.branche} data-etat={branche.etat}
+              title={branche.aide} aria-label={branche.aide} aria-haspopup="dialog"
+              style={{ transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px)` }}
+              onPointerDown={e => e.stopPropagation()}
+              onClick={e => { e.stopPropagation(); branche.ouvrir(source, target); }}>
+              <Icone size={16} strokeWidth={active ? 2.6 : 2} aria-hidden />
+              {branche.branche === "oui" ? "Oui" : "Non"}
+            </button>
+          </EdgeLabelRenderer>
+        )}
+      </>
+    );
+  }
   const rendu = RENDU_RELATION[data.style] ?? RENDU_RELATION.defaut;
   const lecture = data.lecture;
   const etat = lecture?.etat ?? "neutre";

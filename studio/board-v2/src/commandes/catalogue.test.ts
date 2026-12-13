@@ -59,7 +59,7 @@ function double(objets: ObjetBoard[], liens: LienBoard[] = []): Double {
     selectionner: (ids) => { d.selection = ids; }, inspecter: (id) => { d.journal.push(`inspecter:${id}`); },
     ajuster: () => { d.journal.push("ajuster"); }, zoomer: (f) => { d.journal.push(`zoomer:${f}`); }, zoomA: (z) => { d.journal.push(`zoomA:${z}`); },
     cadrer: (z) => { d.journal.push(`cadrer:${z.x},${z.y}`); }, montrer: (z) => { d.journal.push(`montrer:${z.x},${z.y}`); }, centreVue: () => ({ x: 0, y: 0 }),
-    toast: (t) => { d.toasts.push(t); }, ouvrirFiche: (id) => { d.journal.push(`fiche:${id}`); }, ouvrirMission: () => { d.journal.push("mission"); }, saisirLien: () => { d.journal.push("lien"); },
+    toast: (t) => { d.toasts.push(t); }, ouvrirAiguillage: (id, cible) => { d.journal.push(`regle:${id}:${cible}`); }, ouvrirFiche: (id) => { d.journal.push(`fiche:${id}`); }, ouvrirMission: () => { d.journal.push("mission"); }, saisirLien: () => { d.journal.push("lien"); },
     choisirFichiers: (a) => { d.journal.push(`fichiers:${a}`); }, collerPressePapiers: async () => { d.journal.push("pressePapiers"); },
     contextualiser: (id) => { d.journal.push(`analyser:${id}`); }, exporterPng: async (ids, nom) => { d.journal.push(`png:${ids.join(",")}:${nom}`); },
     pleinEcran: async (actif) => { ui.definir({ pleinEcran: actif }); },
@@ -216,7 +216,7 @@ describe("catalogue des commandes du Board", () => {
   it("chaque commande a un identifiant « domaine.action », un libellé français et une catégorie", () => {
     const d = double([carte("A")]);
     const toutes = registre.toutes();
-    expect(toutes.length).toBe(113);  // Inclut la fiche de la carte.
+    expect(toutes.length).toBe(114);  // Inclut les connexions conditionnelles.
     for (const c of toutes) {
       expect(c.id).toMatch(/^[a-z]+(\.[a-zA-Z0-9]+)+$/);
       expect(libelleDe(c, ctx(d, ["A"])).length).toBeGreaterThan(3);
@@ -355,10 +355,21 @@ describe("catalogue des commandes du Board", () => {
   it("relations : le type se choisit, il n'a pas d'effet métier ici", async () => {
     const d = double([carte("A"), carte("B")], [lien("L", "A", "B")]);
     const c = ctx(d, [], { lien: d.liens[0] });
-    expect(registre.disponibles(c, "menu").map((x) => x.id)).toEqual(["relation.type.defaut", "relation.type.inspire", "relation.type.alimente", "relation.type.utilise", "relation.type.depend", "relation.supprimer"]);
+    expect(registre.disponibles(c, "menu").map((x) => x.id)).toEqual(["relation.connexions", "relation.type.defaut", "relation.type.inspire", "relation.type.alimente", "relation.type.utilise", "relation.type.depend", "relation.supprimer"]);
     await registre.executer("relation.type.depend", c, "menu");
     expect(d.journal).toEqual([`lien:L:{"style":"depend"}`]);
     expect(registre.disponible("relation.type.depend", ctx(d, ["A"]))).toBe(false);
+  });
+
+  it("une branche se modifie avec sa règle et ne peut être supprimée seule", async () => {
+    const d = double([carte("A"), carte("B")], [lien("L", "A", "B", { style: "alimente", regle: "p1:oui" })]);
+    const c = ctx(d, [], { lien: d.liens[0] });
+    expect(registre.disponibles(c, "menu").map(cmd => cmd.id)).toEqual(["relation.connexions"]);
+    await registre.executer("relation.connexions", c, "menu");
+    expect(d.journal).toEqual(["regle:A:B"]);
+    expect(registre.disponible("relation.supprimer", c)).toBe(false);
+    expect(registre.disponible("relation.type.depend", c)).toBe(false);
+    expect(registre.disponible("relation.connexions", ctx(d, [], { lien: lien("D", "A", "B", { style: "depend" }) }))).toBe(false);
   });
 
   it("affichage : thème, zen, concentration, présentation au clavier", async () => {

@@ -65,6 +65,28 @@ Dans la [démo du Board](/v2/?demo=1&vue=board), sélectionne une photo pour lir
 
 Après compilation, `npx playwright test cartes-adaptatives.spec.ts` contrôle les formats, la restauration, les verrouillages et le cadrage mobile.
 
+## Connexions conditionnelles
+
+Dans la [démo interactive](/v2/?demo=1&vue=board&connexions=1), la **Note de cadrage** est classée P1. Elle alimente la mission de refonte. Passe sa priorité à P2 depuis le menu de la note et le contexte ira au plan produit lors de la prochaine analyse. La flèche pleine avec une coche indique le chemin actif. Les pointillés indiquent le chemin inactif.
+
+1. Ouvre **Connexions** dans le Board, depuis une carte ou en activant le bouton **Oui** ou **Non** d’une flèche. Le sélecteur regroupe les cartes avec et sans règle.
+2. Choisis comme source une note, un texte, un lien, une tâche ou une mission. Une source accepte une règle. Les priorités P1, P2 et P3 se testent par égalité. **Travail terminé** exige une mission réussie ou une tâche terminée sans demande de corrections.
+3. Choisis une carte pour **Si oui**, puis éventuellement une autre pour **Sinon**. Une branche sans destination ne transmet rien. Les destinations doivent être distinctes, déverrouillées et dans le même projet. Les relations simples et « Alimente » sont convertibles. Les autres types conservent leur effet.
+4. **Tester la règle** permet de simuler les deux chemins localement. La simulation ne modifie ni la carte ni les données enregistrées. **Enregistrer** valide ensemble les deux branches. Les autres utilisateurs voient la règle évoluer. En cas de conflit, le brouillon reste visible jusqu’à ce que tu actualises la règle ou fermes la fenêtre.
+5. **Retirer la règle** demande confirmation et conserve les connexions sous forme de liens simples. Une destination écartée redevient aussi un lien simple. La suppression d’une des cartes désactive tout le groupe. Restaurer la carte ne réactive aucune branche.
+
+### Effets et limites
+
+Le serveur évalue la condition à partir de la carte source lorsqu’il prépare le travail de la destination. Il emploie les mêmes limites de longueur, de provenance et de nombre de sources que « Alimente ». Une mission sans livrable accepté ne transmet pas encore de texte. L’analyse automatique de chacune des deux destinations écarte la mémoire collective du projet et retire la source des suggestions de voisinage pour éviter qu’un résumé réintroduise indirectement une source inactive. Les autres liens actifs restent utilisables.
+
+Enregistrer une règle ne lance aucune mission, ne valide rien et ne modifie aucun travail déjà préparé. Une règle concerne le flux de contexte. Les autorisations d’accès aux cartes restent celles du projet.
+
+### Déploiement et validation
+
+SQLite ajoute automatiquement la colonne `board_liens.regle`. Pour PostgreSQL, exécuter `cd services/controle_pg && python3 -m controle_pg preparer` avant le déploiement. Mettre à niveau ensemble les serveurs et les exécutants qui partagent le stockage. Un ancien moteur interprète les deux branches comme des liens « Alimente » ordinaires. Avant tout retour à cette version, retirer les règles avec le moteur actuel et vérifier qu’aucune règle active ne subsiste.
+
+Le formulaire envoie à `POST /api/v2/aiguillages` le projet, la source, le critère, les deux destinations et les versions des liens concernés. Un changement concurrent entraîne un conflit HTTP 409. Les écritures ordinaires ne peuvent pas détacher une seule branche. Après compilation, `npx playwright test aiguillages.spec.ts` vérifie l’éditeur. Depuis la racine, `python3 -m unittest discover -s tests -p test_board_aiguillages.py` vérifie les effets du serveur et les accès concurrents.
+
 ## Fiches de cartes
 
 Dans la [démo du Board](/v2/?demo=1&vue=board&carte=BO-demo-note), la **Note de cadrage** est déjà sélectionnée. Choisis **Fiche**, utilise le menu de la carte ou appuie sur `Ctrl/Cmd + Entrée` depuis le canevas.

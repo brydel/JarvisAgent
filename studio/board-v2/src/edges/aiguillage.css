@@ -1,0 +1,29 @@
+/* Dimensions en unités du canevas. Le trait, le contour et le pictogramme distinguent les états. */
+.canevas .aiguillage-lien {
+  position: absolute;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 60px;
+  height: 32px;
+  padding: 0 7px;
+  border: 1.5px dashed var(--edge-default);
+  border-radius: var(--radius-pill);
+  background: var(--rl-panneau);
+  color: var(--rl-texte);
+  box-shadow: 0 0 0 2px var(--bg-canvas);
+  font: var(--fw-medium) var(--fsc-sm)/20px var(--font-sans);
+  cursor: pointer;
+}
+.canevas .aiguillage-lien[data-etat="active"] {
+  background: var(--edge-alimente);
+  border: 1.5px solid var(--edge-alimente);
+  color: var(--rl-sur-petale);
+}
+.canevas .aiguillage-lien:is(:hover, :focus-visible) {
+  z-index: 6;
+  outline: 2px solid var(--rl-glace);
+  outline-offset: 3px;
+}

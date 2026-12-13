@@ -4,6 +4,7 @@
 // - `creeraitBoucle` : pré-contrôle local pour griser « Dépend de » avec sa raison (le serveur refuse de toute façon) ;
 // - `calculerRelations` : le même calcul que le serveur, pour le mode démo qui n'a pas de serveur.
 import type { LienBoard, ObjetBoard, RefCarte, RelationsCarte, StyleLien } from "../types";
+import { brancheActive, cibleEligible } from "./aiguillage";
 
 export interface EffetRelation {
   /** nom du type, tel qu'il se lit de la source vers la cible */
@@ -74,6 +75,9 @@ export function lireFleche(lien: LienBoard, source?: ObjetBoard, cible?: ObjetBo
     return { etat: "bloquante", libelle: "bloque", detail: `Bloquante : « ${d.titre} » est ${d.etat}. La carte au départ de la flèche ne peut pas démarrer.` };
   }
   if (lien.style === "alimente") {
+    if (lien.regle && (!source || !brancheActive(source, lien.regle))) {
+      return { etat: "inerte", libelle: "branche inactive", detail: "Cette branche ne transmet aucun contenu pour le moment." };
+    }
     const a = dans(cible?.relations?.alimentee_par, lien.id);
     if (!a) return { etat: "neutre", libelle: e.nom, detail: e.phrase };
     if (a.sorte === "livrable") return { etat: "jointe", libelle: "alimente · livrable", detail: `Le livrable de « ${a.titre} » sera joint au travail de la cible.` };
@@ -168,7 +172,6 @@ export function creeraitBoucle(liens: readonly LienBoard[], source: string, cibl
 }
 
 /* ---------------------------------------------------------------- mode démo ------------------------------- */
-const TABLEAU = new Set(["adhesif", "texte_libre", "forme", "trait", "cadre", "fleche"]);
 const ETATS_MISSION: Record<string, string> = { SUCCEEDED: "terminée", FAILED: "en échec", CANCELLED: "annulée", EXPIRED: "expirée" };
 
 const titreDe = (o: ObjetBoard): string => (o.meta.titre || o.mission?.objectif || o.contenu.trim().split("\n")[0] || o.type).slice(0, 80);
@@ -189,7 +192,7 @@ function etatPrerequis(o: ObjetBoard): { suivi: boolean; termine: boolean; etat:
 
 function sorteMatiere(o: ObjetBoard): RelationsCarte["alimentee_par"][number]["sorte"] {
   if (o.meta.reference_id) return "reference";
-  if (TABLEAU.has(o.type) || o.type === "agents" || o.type === "dossier" || o.type === "plan") return "aucun";
+  if (!cibleEligible(o)) return "aucun";
   if (o.type === "mission") return o.artefacts?.some((a) => a.revue === "acceptee") ? "livrable" : "en_attente";
   return o.meta.livrable_de ? "livrable" : "contenu";
 }
@@ -210,6 +213,7 @@ export function calculerRelations(objets: readonly ObjetBoard[], liens: readonly
   for (const l of liens) {
     const s = parId.get(l.source_id), t = parId.get(l.cible_id);
     if (!s || !t) continue;
+    if (l.regle && (l.style !== "alimente" || s.id === t.id || !cibleEligible(t) || !brancheActive(s, l.regle))) continue;
     if (l.style === "depend") {
       const e = etatPrerequis(t);
       de(s.id).dependances.push({ ...fiche(t, l), ...e });

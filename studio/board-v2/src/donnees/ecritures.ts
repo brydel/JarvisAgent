@@ -8,6 +8,7 @@
 // bougé côté serveur (quelqu'un a modifié AUTRE CHOSE), l'écriture est rejouée une fois sur la nouvelle version.
 // Sinon elle est annulée : la carte reprend l'état du serveur et l'utilisateur est prévenu. Jamais d'écrasement.
 import type { DeltaBoard } from "../types";
+import { cartesAiguillage } from "../relations/aiguillage";
 import { CLES_CHEF, egal, type ChampsLien, type ChampsObjet, type StoreBoard } from "./store";
 
 export interface ModificationVersionnee {
@@ -106,12 +107,14 @@ export class FileEcritures {
     }
     const sortie: ResultatModification[] = [];
     const conflits: Attente[] = [];
+    const sources: string[] = [];
     let premiereErreur = "";
     attentes.forEach((a, i) => {
       const r = resultats[i] ?? { id: a.id, ok: false, erreur: "réponse incomplète" };
       if (r.ok) {
         this.store.confirmerObjet(a.id, a.champs, r.version ?? (this.store.objetServeur(a.id)?.version ?? 0) + 1);
         this.store.retirerSurcouche(a.cle);
+        if (a.champs.priorite !== undefined || a.champs.meta || a.champs.contenu !== undefined) sources.push(a.id);
         sortie.push(r);
       } else if (r.code === "conflit") {
         conflits.push(a);
@@ -123,18 +126,20 @@ export class FileEcritures {
     });
     if (premiereErreur) this.rappels.erreur?.(premiereErreur);
     if (conflits.length) sortie.push(...(await this.resoudre(conflits, rejouable)));
+    // En démo il n’y a pas de flux et en réel l’écho de notre propre écriture est ignoré.
+    if (sources.length) {
+      const cartes = [...cartesAiguillage(this.store.lire().liens, sources)];
+      if (cartes.length) await this.relire({ objets: cartes });
+    }
     return sortie;
   }
 
   /** Conflit de version : relire, rejouer ce qui ne heurte rien, annuler le reste. */
   private async resoudre(conflits: Attente[], rejouable: boolean): Promise<ResultatModification[]> {
     const ids = conflits.map((a) => a.id);
-    try {
-      const jalon = this.store.jalon();
-      this.store.appliquerDelta(await this.source.lire({ objets: ids }), { objets: ids }, jalon);
-    } catch {
-      // relecture impossible : on annule quand même, le flux ou le prochain chargement remettra l'état exact
-    }
+    // Le conflit peut venir d’un changement de priorité ou de statut, même lors d’un simple déplacement.
+    const groupe = cartesAiguillage(this.store.lire().liens, ids);
+    await this.relire({ objets: [...new Set([...ids, ...groupe])] });
     const rejouer: Attente[] = [];
     const perdus: Attente[] = [];
     for (const a of conflits) {
@@ -168,10 +173,12 @@ export class FileEcritures {
       try {
         // les cartes reliées par une relation à effet : leur résumé (bloquée par, alimentée par…) change avec ce retrait
         const voisins = this.store.voisinsParEffet(presents);
+        // La suppression d’une cible remet tout l’aiguillage à zéro, y compris l’autre branche.
+        const groupe = voisins.length ? cartesAiguillage(this.store.lire().liens, voisins) : [];
         await this.source.supprimer(presents, false, versions);
         this.store.retirerObjets(presents);
         this.store.retirerSurcouche(cle);
-        if (voisins.length) await this.relire({ objets: voisins });
+        if (voisins.length) await this.relire({ objets: [...new Set([...voisins, ...groupe])] });
         return true;
       } catch (x) {
         if (estConflit(x)) {
@@ -231,6 +238,10 @@ export class FileEcritures {
   }
 
   private async relire(demande: { objets?: string[]; liens?: string[] }): Promise<void> {
+    if (demande.objets && demande.objets.length > 100 && !demande.liens) {
+      for (let i = 0; i < demande.objets.length; i += 100) await this.relire({ objets: demande.objets.slice(i, i + 100) });
+      return;
+    }
     try {
       const jalon = this.store.jalon();
       this.store.appliquerDelta(await this.source.lire(demande), demande, jalon);

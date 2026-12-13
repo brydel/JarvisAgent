@@ -89,14 +89,14 @@ export function fixtureDemo(): EtatBoard {
   // Points d'attache mesurés sur la maquette (côté, position relative le long du côté) : démo seulement.
   const liens = [
     { id: "BL-demo1", source_id: "BO-demo-image", cible_id: "BO-demo-mission", libelle: "Inspire", style: "inspire" as const, cotes: { s: "bottom", sf: 0.5, t: "top", tf: 0.5 } as const },
-    { id: "BL-demo3", source_id: "BO-demo-note", cible_id: "BO-demo-mission", libelle: "Alimente", style: "alimente" as const, cotes: { s: "right", sf: 0.39, t: "left", tf: 0.39, lt: 0.50 } as const },
+    { id: "BL-demo3", regle: "p1:oui", source_id: "BO-demo-note", cible_id: "BO-demo-mission", libelle: "Alimente", style: "alimente" as const, cotes: { s: "right", sf: 0.39, t: "left", tf: 0.39, lt: 0.50 } as const },
     { id: "BL-demo4", source_id: "BO-demo-mission", cible_id: "BO-demo-lien", libelle: "", style: "defaut" as const, cotes: { s: "left", sf: 0.16, t: "right", tf: 0.50, c: 0.3, lt: 0.56 } as const },
     { id: "BL-demo5", source_id: "BO-demo-mission", cible_id: "BO-demo-pdf", libelle: "", style: "alimente" as const, cotes: { s: "top", sf: 0.945, t: "bottom", tf: 0.23 } as const },
     { id: "BL-demo6", source_id: "BO-demo-image", cible_id: "BO-demo-pdf", libelle: "", style: "depend" as const, cotes: { s: "right", sf: 0.22, t: "left", tf: 0.22 } as const },
     { id: "BL-demo7", source_id: "BO-demo-agents", cible_id: "BO-demo-mission", libelle: "", style: "defaut" as const, cotes: { s: "left", sf: 0.45, t: "right", tf: 0.45 } as const },
     { id: "BL-demo8", source_id: "BO-demo-mission", cible_id: "BO-demo-video", libelle: "", style: "defaut" as const, cotes: { s: "bottom", sf: 0.5, t: "top", tf: 0.5 } as const },
     { id: "BL-demo9", source_id: "BO-demo-mission", cible_id: "BO-demo-audio", libelle: "", style: "defaut" as const, cotes: { s: "left", sf: 0.86, t: "top", tf: 0.74 } as const },
-    { id: "BL-demo11", source_id: "BO-demo-note", cible_id: "BO-demo-pdf", libelle: "Cadre du projet", style: "alimente" as const, cotes: { s: "top", sf: 0.83, t: "bottom", tf: 0.76, c: 0.24, lt: 0.30 } as const },
+    { id: "BL-demo11", regle: "p1:non", source_id: "BO-demo-note", cible_id: "BO-demo-pdf", libelle: "Cadre du projet", style: "alimente" as const, cotes: { s: "top", sf: 0.83, t: "bottom", tf: 0.76, c: 0.24, lt: 0.30 } as const },
     { id: "BL-demo10", source_id: "BO-demo-dossier", cible_id: "BO-demo-mission", libelle: "Utilisé par", style: "utilise" as const, cotes: { s: "top", sf: 0.36, t: "right", tf: 0.68, c: 0.2, lt: 0.22 } as const },
   ];
   return { espace: "accueil", objets, liens };

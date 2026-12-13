@@ -29,6 +29,7 @@ export interface Entrees {
   rf: Rf;
   historique: Historique;
   toast(texte: string, options?: OptionsToast): void;
+  ouvrirAiguillage(sourceId?: string, cibleId?: string): void;
   ouvrirFiche(id: string): void;
   ouvrirMission(selection?: ObjetBoard[]): void;
   saisirLien(): void;
@@ -157,7 +158,12 @@ export function useServices(e: Entrees): ServicesBoard {
         if (!(await file.modifierLien(id, champs))) historique.retirer(entree);
       },
       supprimerLien: async (id) => {
-        const { file, historique } = E();
+        const { file, historique, store } = E();
+        const lien = store.lire().liens.find(l => l.id === id);
+        if (lien?.regle) {
+          E().ouvrirAiguillage(lien.source_id, lien.cible_id);
+          return;
+        }
         const entree = { libelle: "Suppression de relation", annuler: () => file.modifierLien(id, { supprime: false }), refaire: () => file.modifierLien(id, { supprime: true }) };
         historique.ajouter(entree);
         if (!(await file.modifierLien(id, { supprime: true }))) historique.retirer(entree);
@@ -257,6 +263,7 @@ export function useServices(e: Entrees): ServicesBoard {
       },
 
       toast: (texte, options) => E().toast(texte, options),
+      ouvrirAiguillage: (sourceId, cibleId) => E().ouvrirAiguillage(sourceId, cibleId),
       ouvrirFiche: (id) => E().ouvrirFiche(id),
       ouvrirMission: (selection) => E().ouvrirMission(selection),
       saisirLien: () => E().saisirLien(),

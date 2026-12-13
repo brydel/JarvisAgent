@@ -4,7 +4,8 @@ import { dimensions } from "./nodes/formats";
 // - SourceDemo   : jeu de démonstration EN MÉMOIRE (src/demo/fixture.ts), signalé « DÉMO », jamais persisté,
 //                  jamais présenté comme des missions ou des agents réels.
 import { calculerRelations, creeraitBoucle, phraseBlocage } from "./relations/effets";
-import type { Approbation, Asset, DeltaBoard, EspaceBoard, EtatBoard, Evenement, LienBoard, ObjetBoard, ReglagesBoard, Relecture, StyleLien } from "./types";
+import type { Aiguillage, Approbation, Asset, DeltaBoard, EspaceBoard, EtatBoard, Evenement, LienBoard, ObjetBoard, ReglagesBoard, Relecture, StyleLien } from "./types";
+import { cibleEligible, sourceEligible, testerCritere, versionsAiguillage } from "./relations/aiguillage";
 import { approbationDemo, fixtureDemo, inspectionDemo } from "./demo/fixture";
 import { creerEquipeDemo, profilsValides } from "./demo/equipe";
 import type { DemandeMission } from "./components/DialogueMission";
@@ -90,6 +91,7 @@ export interface Source {
   /** `versions` : version connue de chaque objet ; rejet 409 (ErreurApi) si l'un d'eux a changé ailleurs. */
   supprimer(ids: string[], restaurer?: boolean, versions?: Record<string, number>): Promise<{ versions?: Record<string, number> }>;
   lier(source: string, cible: string, libelle: string, style: StyleLien): Promise<string>;
+  aiguiller(a: Aiguillage): Promise<{ liens: string[] }>;
   modifierLien(id: string, champs: { libelle?: string; style?: StyleLien; supprime?: boolean }, version?: number): Promise<{ version?: number }>;
   televerser(fichier: File): Promise<Asset>;
   apercu(url: string): Promise<Apercu>;
@@ -175,6 +177,9 @@ export class SourceReelle implements Source {
   async lier(source: string, cible: string, libelle: string, style: StyleLien) {
     const r = await poster<{ id: string }>("/api/v2/liens", { source_id: source, cible_id: cible, libelle, style, espace: this.espace });
     return r.id;
+  }
+  aiguiller(a: Aiguillage) {
+    return poster<{ liens: string[] }>("/api/v2/aiguillages", { ...a, espace: this.espace });
   }
   modifierLien(id: string, champs: { libelle?: string; style?: StyleLien; supprime?: boolean }, version?: number) {
     return poster<{ version?: number }>(`/api/v2/liens/${id}`, version === undefined ? champs : { ...champs, version });
@@ -370,7 +375,9 @@ export class SourceDemo implements Source {
         this.supprimes.delete(id);
       }
       for (const [id, l] of this.liensSupprimes) {
-        if (ids.includes(l.source_id) || ids.includes(l.cible_id)) {
+        if ((ids.includes(l.source_id) || ids.includes(l.cible_id)) &&
+          !this.supprimes.has(l.source_id) && !this.supprimes.has(l.cible_id)) {
+          l.version = (l.version ?? 1) + 1;
           this.etat.liens.push(l);
           this.liensSupprimes.delete(id);
         }
@@ -382,7 +389,16 @@ export class SourceDemo implements Source {
       if (o) this.supprimes.set(id, o);
     }
     this.etat.objets = this.etat.objets.filter((o) => !ids.includes(o.id));
-    for (const l of this.etat.liens.filter((l) => ids.includes(l.source_id) || ids.includes(l.cible_id))) {
+    const touches = this.etat.liens.filter(l => ids.includes(l.source_id) || ids.includes(l.cible_id));
+    // Retirer une seule cible désactive aussi l’autre branche. Une restauration ne réactivera rien.
+    const groupes = new Set(touches.filter(l => l.regle).map(l => l.source_id));
+    for (const l of this.etat.liens) if (l.regle && groupes.has(l.source_id)) {
+      l.style = "defaut";
+      l.regle = "";
+      if (!ids.includes(l.source_id) && !ids.includes(l.cible_id)) l.version = (l.version ?? 1) + 1;
+    }
+    for (const l of touches) {
+      l.version = (l.version ?? 1) + 1;
       this.liensSupprimes.set(l.id, l);
     }
     this.etat.liens = this.etat.liens.filter((l) => !this.liensSupprimes.has(l.id));
@@ -395,14 +411,64 @@ export class SourceDemo implements Source {
     throw new ErreurApi(`dépendance refusée : elle fermerait une boucle (${boucle.map(nom).join(" → ")})`, 409);
   }
   async lier(source: string, cible: string, libelle: string, style: StyleLien) {
+    const existant = this.etat.liens.find(l => l.source_id === source && l.cible_id === cible);
+    if (existant) return existant.id;
     if (style === "depend") this.refuserBoucle(source, cible);
     const id = this.id("BL");
     this.etat.liens.push({ id, source_id: source, cible_id: cible, libelle, style, version: 1 });
     return id;
   }
-  async modifierLien(id: string, champs: { libelle?: string; style?: StyleLien; supprime?: boolean }) {
+  async aiguiller(a: Aiguillage) {
+    const { source_id, critere, oui_id, non_id, versions } = a;
+    const cibles = [oui_id, non_id].filter((id): id is string => id !== null);
+    if (critere === null ? cibles.length !== 0 : !oui_id) throw new ErreurApi("Vérifie la destination de la branche Oui.", 400);
+    if (cibles.includes(source_id) || new Set(cibles).size !== cibles.length)
+      throw new ErreurApi("Choisis des destinations distinctes de la source.", 400);
+    if (!versions || typeof versions !== "object" || Array.isArray(versions) ||
+      Object.values(versions).some(v => !Number.isInteger(v) || v < 1)) throw new ErreurApi("Versions de connexions invalides.", 400);
+    const carte = (id: string) => {
+      const o = this.etat.objets.find(o => o.id === id);
+      if (!o) throw new ErreurApi("Carte introuvable dans ce projet.", 404);
+      if (o.verrouille) throw new ErreurApi("Déverrouille la carte avant de modifier l’aiguillage.", 409);
+      return o;
+    };
+    const source = carte(source_id);
+    if (!sourceEligible(source) || (critere !== null && testerCritere(source, critere) === null))
+      throw new ErreurApi("Ce critère ne s’applique pas à la carte source.", 400);
+    if (cibles.some(id => !cibleEligible(carte(id)))) throw new ErreurApi("Destination incompatible.", 400);
+
+    // Valider le groupe entier avant d’écrire la première branche.
+    const attendues = versionsAiguillage(this.etat.liens, source_id, oui_id, non_id);
+    const ids = Object.keys(attendues).sort();
+    if (Object.keys(versions).length !== ids.length || ids.some(id => versions[id] !== attendues[id]))
+      throw new ErreurApi("Les connexions ont changé. Actualise l’aiguillage.", 409);
+    const existants = this.etat.liens.filter(l => Object.hasOwn(attendues, l.id));
+    if (existants.some(l => l.style !== "alimente" && l.style !== "defaut") ||
+      new Set(existants.map(l => l.cible_id)).size !== existants.length)
+      throw new ErreurApi("Une connexion existante empêche cet aiguillage.", 409);
+    const regle = (id: string) => id === oui_id ? critere + ":oui" : id === non_id ? critere + ":non" : "";
+    for (const l of existants) {
+      l.regle = regle(l.cible_id);
+      l.style = l.regle ? "alimente" : "defaut";
+      l.version = (l.version ?? 1) + 1;
+    }
+    for (const cible_id of cibles) {
+      if (existants.some(l => l.cible_id === cible_id)) continue;
+      const id = this.id("BL");
+      this.etat.liens.push({ id, source_id, cible_id, style: "alimente", regle: regle(cible_id), libelle: "", version: 1 });
+      ids.push(id);
+    }
+    return { liens: ids };
+  }
+  async modifierLien(id: string, champs: { libelle?: string; style?: StyleLien; supprime?: boolean }, version?: number) {
     const l = this.etat.liens.find((x) => x.id === id) ?? this.liensSupprimes.get(id);
-    if (!l) return {};
+    if (!l) throw new ErreurApi("Connexion introuvable.", 404);
+    if (version !== undefined && version !== (l.version ?? 1)) throw new ErreurApi("La connexion a changé.", 409);
+    if (l.regle && ((champs.style !== undefined && champs.style !== l.style) || champs.supprime === true))
+      throw new ErreurApi("Retire l’aiguillage avant de modifier cette connexion.", 409);
+    if (champs.supprime === false && this.liensSupprimes.has(id) &&
+      this.etat.liens.some(x => x.source_id === l.source_id && x.cible_id === l.cible_id))
+      throw new ErreurApi("Une connexion existe déjà entre ces cartes.", 409);
     if ((champs.style ?? l.style) === "depend" && champs.supprime !== true && (l.style !== "depend" || this.liensSupprimes.has(id))) {
       this.refuserBoucle(l.source_id, l.cible_id, id);
     }
@@ -415,7 +481,8 @@ export class SourceDemo implements Source {
       this.liensSupprimes.delete(id);
       this.etat.liens.push(l);
     }
-    return {};
+    l.version = (l.version ?? 1) + 1;
+    return { version: l.version };
   }
   private assets = new Map<string, Asset>();
   async televerser(fichier: File) {
