@@ -7,7 +7,7 @@ import type { Boite, Point } from "../outils/geometrie";
 import type { LienBoard, ObjetBoard, Relecture, StyleLien } from "../types";
 
 /** Ordre de priorité si une adresse désigne plusieurs modes du même dialogue. */
-export const MODES_AUTOMATISATIONS = ["registre", "memoire", "planifier", "orchestre", "automatisations"] as const;
+export const MODES_AUTOMATISATIONS = ["atelier", "registre", "memoire", "planifier", "orchestre", "automatisations"] as const;
 export type ModeAutomatisations = typeof MODES_AUTOMATISATIONS[number];
 
 export interface OptionsToast {

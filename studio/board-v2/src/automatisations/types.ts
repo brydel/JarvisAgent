@@ -4,7 +4,7 @@ export type DeclencheurAuto = "manuel" | "priorite" | "termine";
 
 export type Competence = keyof typeof import("../../../../lib/jarvis/competences.json");
 export interface Preuve { id: string; empreinte: string }
-export interface MemoireRole { competence: Competence; preuves: Preuve[] }
+export interface MemoireRole { competence: Competence; preuves: Preuve[]; atelier?: ReferenceAtelier }
 export type Memoire = Partial<Record<RoleAuto, MemoireRole>>;
 
 export interface PassageMemoire extends Preuve {
@@ -109,3 +109,18 @@ export interface EtatRegistre {
   incomplet: boolean;
   limite: number;
 }
+
+export interface ReferenceAtelier { id: string; version: number }
+export interface FicheAtelier {
+  nom: string;
+  role: RoleAuto;
+  competence: Competence;
+  consigne: string;
+  mots: string;
+  maximum: number;
+  requis: string;
+  interdits: string;
+}
+export interface VersionAtelier extends FicheAtelier, ReferenceAtelier { cree: number }
+export interface EtatAtelier { versions: VersionAtelier[] }
+export interface PublicationAtelier { fiche: FicheAtelier; origine?: ReferenceAtelier }

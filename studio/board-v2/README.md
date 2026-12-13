@@ -225,6 +225,49 @@ La fenêtre couvre jusqu’à 100 exécutions lancées, hors annulations, par da
 Le serveur retrouve le rôle et sa compétence dans le plan figé de chaque vague. Il retient une issue finale par tâche documentaire principale
 et distingue les tentatives réelles supplémentaires. Les extraits, rapports et identifiants de mission ne figurent pas dans la réponse.
 
+## Atelier de compétences
+
+Ouvre **Atelier de compétences** depuis le menu d’une carte, le registre ou la palette de commandes.
+La [démo de l’atelier](/v2/?demo=1&vue=board&atelier=1) conserve la bibliothèque dans l’onglet jusqu’au rechargement.
+
+1. Adapte l’exemple « Synthèse de lancement » ou choisis **Bibliothèque** puis **Nouvelle compétence**.
+   Décris le résultat attendu pour un rôle et une compétence de base. Les mots-clés servent à proposer les fiches
+   pertinentes du projet et à orienter la recherche documentaire de ce rôle.
+2. Déplie **Contraintes** pour fixer un maximum de mots, des expressions à inclure et des termes à éviter.
+   Laisse le maximum vide ou saisis zéro pour travailler sans limite. Les listes acceptent chacune six expressions
+   séparées par des virgules. Le contrôle ignore la casse et les accents. Les apostrophes et les traits d’union
+   internes font partie du mot.
+3. Sélectionne **Tester**, saisis un exemple de réponse puis **Vérifier le texte**. Le contrôle est local.
+   Le texte d’essai reste dans le navigateur. L’essai ne sollicite aucun fournisseur et ne consomme aucun crédit.
+   Toute modification de la fiche ou du texte demande une nouvelle vérification avant le partage.
+4. Après un essai réussi, choisis **Partager au projet** et relis les informations avant de confirmer.
+   Seule la fiche est publiée. N’y inscris aucune donnée confidentielle. Les personnes ayant accès au projet
+   peuvent consulter les versions et en publier de nouvelles.
+5. **Utiliser dans l’orchestre** associe cette version au seul rôle indiqué. Si le rôle existe déjà, il conserve
+   ses passages. Sinon, il rejoint le brouillon sans passage ni dépendance. Vérifie le graphe et enregistre le plan.
+   Lors de la relecture du livrable, le bilan de forme reprend les contraintes de la version utilisée.
+   Il ne juge pas l’exactitude du contenu et ne change aucune décision de validation.
+
+Dans **Bibliothèque**, **Créer une version** reprend la dernière fiche. Pour récupérer un état antérieur,
+choisis son numéro puis **Restaurer cette version**. La restauration prépare un nouveau brouillon.
+Un plan conserve sa version après d’autres publications. Dans le registre, choisis explicitement une autre version
+ou une compétence de base pour changer cette affectation. Une nouvelle proposition d’équipe repart sans spécialisation.
+
+### Stockage et exécution
+
+Le serveur rattache les publications à l’organisation de la session et au projet désigné. Le brouillon local
+disparaît à la fermeture. Les fiches partagées sont conservées dans `board_competences` sous SQLite ou PostgreSQL,
+avec une limite de 32 compétences par projet et de 20 versions immuables par compétence.
+Pour une installation PostgreSQL existante, rejoue la préparation du schéma du service de contrôle avant de servir le Board.
+
+La route authentifiée `GET /api/v2/automatisations/atelier?espace=…` lit la bibliothèque et son historique.
+La publication par `POST /api/v2/automatisations/atelier` reçoit `espace`, `fiche` et, pour une révision, la référence
+`origine` de la dernière version. Une publication concurrente périmée reçoit une réponse HTTP 409.
+Le plan n’ajoute que la référence `{id, version}` dans `orchestre.memoire[role].atelier`. Le serveur vérifie le rôle
+et la compétence de base, retrouve le texte depuis le projet et vérifie les preuves avant chaque vague.
+Une version indisponible bloque le départ. Aucune permission ou extension n’est ajoutée.
+Les tâches spécialisées sont exclues des statistiques des compétences de base.
+
 ## Fiches de cartes
 
 Dans la [démo du Board](/v2/?demo=1&vue=board&carte=BO-demo-note), la **Note de cadrage** est déjà sélectionnée. Choisis **Fiche**, utilise le menu de la carte ou appuie sur `Ctrl/Cmd + Entrée` depuis le canevas.

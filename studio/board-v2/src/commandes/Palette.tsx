@@ -5,7 +5,7 @@ import { Check, Search } from "lucide-react";
 import type { ContexteBoard } from "./contexte";
 import { Touches, useCommandes } from "./react";
 import { chercher } from "./recherche";
-import { libelleDe, raccourcisDe, type Commande } from "./types";
+import { libelleDe, raccourcisDe, textePalette, type Commande } from "./types";
 
 interface Ligne {
   cmd: Commande<ContexteBoard>;
@@ -36,7 +36,7 @@ export function Palette({ fermer }: { fermer: () => void }) {
     // en recherche : les commandes indisponibles qui savent dire pourquoi sont trouvées aussi, grisées, après les autres
     const raisons = new Map(registre.proposees(c, "palette").filter((p) => !p.etat.disponible && p.cmd.id !== "palette.ouvrir")
       .map((p) => [p.cmd.id, p.etat.raison] as const));
-    const texte = (x: Commande<ContexteBoard>) => `${libelleDe(x, c)} ${x.categorie} ${x.motsCles ?? ""}`;
+    const texte = (x: Commande<ContexteBoard>) => textePalette(x, c);
     // une commande souvent utilisée remonte un peu (journal local), sans jamais passer devant une bien meilleure correspondance
     const trouvees = chercher(q, dispo, texte, (x) => Math.min(6, Math.log2(1 + (registre.journal.usage(x.id)?.n ?? 0)))).slice(0, 40);
     const grisees = chercher(q, registre.toutes().filter((x) => raisons.has(x.id)), texte).slice(0, 8);

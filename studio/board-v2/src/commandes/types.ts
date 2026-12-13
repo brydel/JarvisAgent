@@ -60,6 +60,10 @@ export function libelleDe<C>(cmd: Commande<C>, c: C): string {
   return typeof cmd.libelle === "function" ? cmd.libelle(c) : cmd.libelle;
 }
 
+export function textePalette<C>(cmd: Commande<C>, c: C): string {
+  return `${libelleDe(cmd, c)} ${cmd.categorie} ${cmd.motsCles ?? ""}`;
+}
+
 export function raccourcisDe<C>(cmd: Commande<C>): string[] {
   return cmd.raccourci === undefined ? [] : Array.isArray(cmd.raccourci) ? cmd.raccourci : [cmd.raccourci];
 }

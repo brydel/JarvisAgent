@@ -1,5 +1,5 @@
 import COMPETENCES from "../../../../lib/jarvis/competences.json" with { type: "json" };
-import type { CalculOrchestre, ConfigurationOrchestre, Memoire, RoleAuto } from "./types";
+import type { CalculOrchestre, ConfigurationOrchestre, DemandeMemoire, Memoire, MemoireRole, ReferenceAtelier, RoleAuto } from "./types";
 
 const ROLES = new Set<RoleAuto>(["recherche", "conception", "redaction", "qualite"]);
 const REQUIS = ["dependances", "parallele", "budget", "autonomie"];
@@ -17,17 +17,28 @@ export function champsValides(objet: unknown, admis: readonly string[]): boolean
 }
 
 /** Même décompte Unicode et mêmes caractères imprimables que str.isprintable() côté serveur. */
-export function consigneValide(texte: unknown): texte is string {
+export function consigneValide(texte: unknown): boolean {
   return typeof texte === "string" && texte.length > 0 && texte === texte.trim() &&
     Array.from(texte).length <= 360 && !/(?! )[\p{C}\p{Z}]/u.test(texte);
+}
+
+export const VERSIONS_MAX = 20;
+
+export function referenceAtelierValide(ref: unknown): ref is ReferenceAtelier {
+  if (!champsValides(ref, ["id", "version"])) return false;
+  const { id, version } = ref as ReferenceAtelier;
+  return typeof id === "string" && /^CP-[0-9a-f]{12}$/.test(id) &&
+    Number.isInteger(version) && version >= 1 && version <= VERSIONS_MAX;
 }
 
 /** Les extraits et leur intitulé sont toujours résolus côté source, jamais envoyés par le formulaire. */
 export function verifierMemoire(roles: RoleAuto[], memoire: Memoire) {
   if (!champsValides(memoire, roles)) throw new Error("La mémoire ne concerne que les rôles sélectionnés.");
   for (const choix of Object.values(memoire)) {
-    if (!champsValides(choix, ["competence", "preuves"]) || typeof choix.competence !== "string" ||
+    if (!champsValides(choix, ["competence", "preuves", "atelier"]) || typeof choix.competence !== "string" ||
       !Object.hasOwn(COMPETENCES, choix.competence)) throw new Error("Compétence documentaire inconnue.");
+    if (Object.hasOwn(choix, "atelier") && !referenceAtelierValide(choix.atelier))
+      throw new Error("Référence de l’atelier invalide.");
     if (!Array.isArray(choix.preuves) || choix.preuves.length > 3)
       throw new Error("Choisissez au maximum trois passages par rôle.");
     const ids = new Set<string>();
@@ -40,6 +51,16 @@ export function verifierMemoire(roles: RoleAuto[], memoire: Memoire) {
       ids.add(preuve.id);
     }
   }
+}
+
+export function verifierDemandeMemoire(d: DemandeMemoire) {
+  const texte = (s: string, max: number) => typeof s === "string" && Array.from(s).length <= max && !/(?! )[\p{C}\p{Z}]/u.test(s);
+  if (!champsValides(d, ["source_id", "role", "competence", "preuves", "atelier", "nom", "consigne", "recherche"]) ||
+    typeof d.source_id !== "string" || !ROLES.has(d.role) || !texte(d.nom, 160) ||
+    !texte(d.consigne, 360) || !texte(d.recherche, 120)) throw new Error("Recherche documentaire invalide.");
+  const choix: MemoireRole = { competence: d.competence, preuves: d.preuves };
+  if (Object.hasOwn(d, "atelier")) choix.atelier = d.atelier;
+  verifierMemoire([d.role], { [d.role]: choix });
 }
 
 function verifier(roles: RoleAuto[], config: ConfigurationOrchestre) {

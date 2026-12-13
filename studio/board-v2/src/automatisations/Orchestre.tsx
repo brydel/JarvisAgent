@@ -1,6 +1,8 @@
 import { useRef, useState } from "react";
 import { ArrowLeft, BrainCircuit, Check, ChevronRight, CircleDashed, Gauge, LibraryBig, Minus, Plus, RotateCcw, Sparkles, Split, Trash2 } from "lucide-react";
 import { COMPETENCES } from "./competences";
+import { retrouver } from "./atelier-moteur";
+import type { VersionAtelier } from "./types";
 import { ROLES } from "./Parcours";
 import { Schema } from "./Schema";
 import { calculer, consigneValide } from "./ordonnancement";
@@ -18,8 +20,8 @@ function Compteur({ valeur, min, max, moins, plus, modifier }: {
 }
 
 type Props = { plan: PlanOrchestre; titre: string; changer(p: PlanOrchestre): void; lecture: boolean;
-  planifier(): void; memoire(role?: RoleAuto): void; registre(role?: RoleAuto): void };
-export function Orchestre({ plan, titre, changer, lecture, planifier, memoire, registre }: Props) {
+  planifier(): void; memoire(role?: RoleAuto): void; registre(role?: RoleAuto): void; versions: VersionAtelier[] };
+export function Orchestre({ plan, titre, changer, lecture, planifier, memoire, registre, versions }: Props) {
   const [selection, choisir] = useState<RoleAuto>();
   const panneau = useRef<HTMLDivElement>(null);
   const { roles, orchestre: config } = plan;
@@ -29,6 +31,10 @@ export function Orchestre({ plan, titre, changer, lecture, planifier, memoire, r
   const absents = EQUIPE.filter(r => !roles.includes(r));
   const role = selection && roles.includes(selection) ? selection : undefined;
   const competence = role && config.memoire?.[role]?.competence;
+  const specialisees = (role ? [role] : roles).flatMap(r => {
+    const ref = config.memoire?.[r]?.atelier;
+    return ref ? [(retrouver(versions, ref)?.nom ?? "Atelier") + " · v" + ref.version] : [];
+  });
   const nombre = Object.keys(config.memoire ?? {}).length;
   const passages = (role ? [role] : roles).reduce((n, r) => n + (config.memoire?.[r]?.preuves.length ?? 0), 0);
   function regler(modif: Partial<ConfigurationOrchestre>) {
@@ -52,7 +58,8 @@ export function Orchestre({ plan, titre, changer, lecture, planifier, memoire, r
         </div>
       </div>
       <button type="button" className="rg-ouvrir" aria-label="Registre de compétences" onClick={() => registre(role)}>
-        <LibraryBig size={16}/>{competence ? COMPETENCES[competence].nom : "Registre de compétences"}
+        <LibraryBig size={16}/>{specialisees.length ? <strong>{specialisees.join(", ")}</strong> :
+          competence ? COMPETENCES[competence].nom : "Registre de compétences"}
         <span>{!role && nombre > 0 && nombre + " / " + roles.length}<ChevronRight size={15}/></span>
       </button>
       <fieldset disabled={lecture} className="ro-reglages ra-editeur" key={role ?? "pilotage"}>

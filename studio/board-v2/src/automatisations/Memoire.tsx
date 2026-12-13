@@ -5,10 +5,13 @@ import type { Source } from "../api";
 import type { ObjetBoard } from "../types";
 import { ROLES } from "./Parcours";
 import { COMPETENCES, PAR_ROLE } from "./competences";
+import { retrouver } from "./atelier-moteur";
+import type { VersionAtelier } from "./types";
 import type { PlanOrchestre } from "./strategie";
 import type { Competence, DemandeMemoire, MemoireRole, PassageMemoire, ResultatMemoire, RoleAuto } from "./types";
 
 type Props = {
+  versions: VersionAtelier[];
   source: Source; objets: ObjetBoard[]; plan: PlanOrchestre; titre: string; initial?: RoleAuto; blocage: string; suspendu: boolean;
   changer(plan: PlanOrchestre): void; retour(): void;
 };
@@ -82,15 +85,17 @@ function Empreinte({ role, nombre }: { role: RoleAuto; nombre: number }) {
   </div>;
 }
 
-function Dossier({ source, objets, plan, titre, role, blocage, changer }: Props & { role: RoleAuto }) {
+function Dossier({ source, objets, plan, titre, role, blocage, changer, versions }: Props & { role: RoleAuto }) {
   const [recherche, chercher] = useState("");
   const types = useMemo(() => new Map(objets.map(o => [o.id, o.type])), [objets]);
   const config = plan.orchestre;
   const choix = config.memoire?.[role];
   const competence = choix?.competence ?? PAR_ROLE[role], preuves = choix?.preuves ?? [];
   const consigne = config.consignes?.[role] ?? "";
+  const reference = choix?.atelier ? { atelier: choix.atelier } : {};
+  const version = retrouver(versions, choix?.atelier);
   const { resultat, erreur, actualiser } = usePassages(source, { source_id: plan.source_id, nom: plan.nom,
-    role, competence, preuves, consigne, recherche: recherche.trim() });
+    role, competence, preuves, consigne, recherche: recherche.trim(), ...reference });
   const suivants = plan.roles.filter(r => config.dependances[r]?.includes(role));
   const complet = preuves.length >= 3;
   const lecture = !!blocage;
@@ -103,7 +108,7 @@ function Dossier({ source, objets, plan, titre, role, blocage, changer }: Props 
     if (!Object.keys(memoire).length) delete orchestre.memoire;
     changer({ ...plan, orchestre });
   }
-  function retirer(id: string) { regler({ competence, preuves: preuves.filter(p => p.id !== id) }); }
+  function retirer(id: string) { regler({ ...reference, competence, preuves: preuves.filter(p => p.id !== id) }); }
   return <div className="rm-corps">
     <section className="rm-profil" aria-label={"Contexte de " + ROLES[role].nom}>
       <Empreinte role={role} nombre={preuves.length}/>
@@ -126,6 +131,7 @@ function Dossier({ source, objets, plan, titre, role, blocage, changer }: Props 
           </select><ChevronDown size={16}/>
         </label>
         <p>{COMPETENCES[competence].consigne}</p>
+        {choix?.atelier && <p>{version?.nom ?? "Atelier"} · v{choix.atelier.version}. Changer de base retire cette spécialisation.</p>}
       </div>
       <details className="rm-portee">
         <summary><LockKeyhole size={14}/>Qui reçoit quoi ?<ChevronDown size={14}/></summary>
@@ -166,7 +172,7 @@ function Dossier({ source, objets, plan, titre, role, blocage, changer }: Props 
               "Cherche dans les notes et les décisions du projet. Pour inclure un fichier, indexe-le depuis Fichiers."}</p>
           </div> : resultat.propositions.map(p => <Passage key={p.id + p.empreinte} passage={p} type={types.get(p.carte_id)} choisi={false}
             bloquer={lecture || complet || preuves.some(preuve => preuve.id === p.id)}
-            action={() => regler({ competence, preuves: [...preuves, { id: p.id, empreinte: p.empreinte }] })}/>)}
+            action={() => regler({ ...reference, competence, preuves: [...preuves, { id: p.id, empreinte: p.empreinte }] })}/>)}
         {resultat?.incomplets && <p>Seule une partie des sources du projet a été parcourue.</p>}
       </div>
     </section>

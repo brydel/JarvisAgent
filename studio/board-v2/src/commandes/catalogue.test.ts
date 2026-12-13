@@ -9,7 +9,8 @@ import type { LienBoard, ObjetBoard } from "../types";
 import type { ContexteBoard, ServicesBoard } from "./contexte";
 import { creerRegistreBoard, type RegistreBoard } from "./index";
 import { JournalUsage } from "./journal";
-import { libelleDe, raccourcisDe } from "./types";
+import { chercher } from "./recherche";
+import { libelleDe, raccourcisDe, textePalette } from "./types";
 
 interface Double {
   b: ServicesBoard;
@@ -218,7 +219,7 @@ describe("catalogue des commandes du Board", () => {
   it("chaque commande a un identifiant « domaine.action », un libellé français et une catégorie", () => {
     const d = double([carte("A")]);
     const toutes = registre.toutes();
-    expect(toutes.length).toBe(119);
+    expect(toutes.length).toBe(120);
     for (const c of toutes) {
       expect(c.id).toMatch(/^[a-z]+(\.[a-zA-Z0-9]+)+$/);
       expect(libelleDe(c, ctx(d, ["A"])).length).toBeGreaterThan(3);
@@ -354,7 +355,7 @@ describe("catalogue des commandes du Board", () => {
     expect(d.toasts[1]).toBe("Aucune carte ne partage de mots avec celle-ci");
   });
 
-  it.each(["automatisations", "orchestre", "planifier", "memoire", "registre"])("ouvre le mode %s depuis la palette ou une carte source unique, sans lancer de mission", async mode => {
+  it.each(["automatisations", "orchestre", "planifier", "memoire", "registre", "atelier"])("ouvre le mode %s depuis la palette ou une carte source unique, sans lancer de mission", async mode => {
     const d = double([carte("A"), carte("B", { type: "image" })]);
     const id = "carte." + mode;
     expect(registre.disponibles(ctx(d), "palette").map(c => c.id)).toContain(id);
@@ -372,6 +373,7 @@ describe("catalogue des commandes du Board", () => {
     ["carte.planifier", "Planifier avec Roseline"],
     ["carte.memoire", "Mémoire contextuelle"],
     ["carte.registre", "Registre de compétences"],
+    ["carte.atelier", "Atelier de compétences"],
   ])("propose %s au clic droit sur une carte source uniquement", (id, libelle) => {
     const d = double([carte("A"), carte("B", { type: "image" })]);
     const proposer = (selection: string[]) => registre.proposees(ctx(d, selection, { point: { x: 42, y: 18 } }), "menu")
@@ -380,6 +382,15 @@ describe("catalogue des commandes du Board", () => {
     expect(proposer(["B"])).toBeUndefined();
     expect(proposer(["A", "B"])).toBeUndefined();
     expect(proposer([])).toBeUndefined();
+  });
+
+  it.each([
+    ["atelier", "carte.atelier"], ["creer une competence", "carte.atelier"],
+    ["registre", "carte.registre"], ["skills", "carte.registre"],
+  ])("distingue l’atelier du registre dans la palette pour « %s »", (requete, id) => {
+    const c = ctx(double([]));
+    const resultats = chercher(requete, registre.disponibles(c), cmd => textePalette(cmd, c));
+    expect(resultats[0]?.element.id).toBe(id);
   });
 
   it("relations : le type se choisit, il n'a pas d'effet métier ici", async () => {

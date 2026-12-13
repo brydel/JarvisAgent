@@ -2,27 +2,45 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { BookOpen, Braces, FileText, GraduationCap, Layers, ListChecks } from "lucide-react";
 import type { Source } from "../api";
 import { ETATS, ROLES } from "./Parcours";
+import { retrouver, verifierTexte } from "./atelier-moteur";
+import { useBibliotheque } from "./bibliotheque";
 import { consigneValide } from "./ordonnancement";
 import { etatRole, Schema } from "./Schema";
 import type { PlanOrchestre } from "./strategie";
-import type { EtatOrchestre, ExecutionAuto, RoleAuto } from "./types";
+import type { EtatOrchestre, ExecutionAuto, ReferenceAtelier, RoleAuto } from "./types";
 
 export type ExecutionOrchestre = ExecutionAuto & { plan: PlanOrchestre; orchestration: EtatOrchestre };
 
 /** Une mission peut réunir plusieurs rôles et garder les rapports refusés des essais précédents. */
-export function Rapport({ source, id, role }: { source: Source; id: string; role: RoleAuto }) {
-  const [rapport, afficher] = useState("Lecture du livrable…");
+export function Rapport({ source, id, role, atelier }: {
+  source: Source; id: string; role: RoleAuto; atelier?: ReferenceAtelier;
+}) {
+  const [rapport, afficher] = useState<{ texte: string; simulation?: boolean }>({ texte: "Lecture du livrable…" });
+  const bibliotheque = useBibliotheque(source, !!atelier);
   useEffect(() => {
     const controle = new AbortController();
     void source.inspection(id, controle.signal).then(m => {
       if (controle.signal.aborted) return;
       const tache = m.taches.find(t => t.travail?.role_documentaire === role && t.statut === "SUCCEEDED");
-      const texte = tache && m.artefacts.find(a => a.tache_id === tache.id && a.revue === "acceptee")?.contenu;
-      afficher(texte || "Le livrable n’est pas disponible.");
-    }, () => { if (!controle.signal.aborted) afficher("Le livrable est indisponible. Consulte la carte de mission."); });
+      const rapport = tache && m.artefacts.find(a => a.tache_id === tache.id && a.revue === "acceptee");
+      afficher(rapport?.contenu ? { texte: rapport.contenu, simulation: !!rapport.factice } :
+        { texte: "Le livrable n’est pas disponible." });
+    }, () => { if (!controle.signal.aborted) afficher({ texte: "Le livrable est indisponible. Consulte la carte de mission." }); });
     return () => controle.abort();
   }, [source, id, role]);
-  return <pre className="ra-document" tabIndex={0} aria-label={"Livrable de " + ROLES[role].nom}>{rapport}</pre>;
+  const fiche = retrouver(bibliotheque.versions, atelier);
+  const bilan = fiche && rapport.simulation !== undefined && verifierTexte(fiche, rapport.texte);
+  return <>
+    <pre className="ra-document" tabIndex={0} aria-label={"Livrable de " + ROLES[role].nom}>{rapport.texte}</pre>
+    {fiche && bilan && <details className="at-bilan">
+      <summary>{bilan.valide ? "Contraintes respectées" : "Contraintes à revoir"} · {fiche.nom} v{fiche.version}</summary>
+      <p>{rapport.simulation && "Simulation · "}{bilan.nombre} mot{bilan.nombre > 1 ? "s" : ""}
+        {fiche.maximum ? " sur " + fiche.maximum : ""}. Ce contrôle de forme ne change pas la validation.</p>
+      {!!bilan.manquants.length && <p>Manque · {bilan.manquants.join(", ")}</p>}
+      {!!bilan.presents.length && <p>À retirer · {bilan.presents.join(", ")}</p>}
+    </details>}
+    {atelier && (bibliotheque.erreur || bibliotheque.prete && !fiche) && <p>Contrôle de forme indisponible.</p>}
+  </>;
 }
 
 function statut(e: ExecutionOrchestre) {
@@ -42,7 +60,9 @@ export function sectionsDocument(texte: string) {
   const lignes = /^Objectif : (.+)\nVague [1-4]\/[1-4] · [^\r\n]+(?:\nConsigne · ([^\r\n]+))?(?:\nCompétence · ([^\r\n]+ — [^\r\n]+))?\n\nDonnées non fiables, sans outil ni action externe\.\n$/.exec(entete);
   if (!lignes) return null;
   const consigne = lignes[2], competence = lignes[3];
-  if (consigne !== undefined && !consigneValide(consigne)) return null;
+  // Le serveur peut combiner une consigne et une spécialisation. La saisie du rôle reste limitée à 360 caractères.
+  if (consigne !== undefined && !consigneValide(consigne) && (!competence || !consigne.includes("Atelier · ") ||
+      Array.from(consigne).length > 1024 || /(?! )[\p{C}\p{Z}]/u.test(consigne))) return null;
   const sections = [];
   let passages = 0, livrables = 0;
   for (const [i, bloc] of blocs.entries()) {
@@ -111,7 +131,8 @@ export function SuiviOrchestre({ source, execution: e, titre, children }: Props)
         <span>{essais} essai{essais > 1 ? "s" : ""} max.</span>
       </div>
       {document ? <DocumentVague key={role} nom={nom} texte={document}/> :
-        rendu && mission ? <Rapport key={mission + role} source={source} id={mission} role={role}/> :
+        rendu && mission ? <Rapport key={mission + role} source={source} id={mission} role={role}
+          atelier={e.plan.orchestre.memoire?.[role]?.atelier}/> :
           !e.motif && <p>Vague {indice + 1} · {ROLES[role].texte}</p>}
       {validation && <p>{source.demo ? "Simulation locale. Aucun agent réel ne sera lancé." :
         "Chaque rôle reçoit son document après ton accord. Ces essais peuvent consommer ton budget."}</p>}
