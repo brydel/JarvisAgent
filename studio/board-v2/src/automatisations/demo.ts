@@ -3,10 +3,11 @@ import { sourceEligible, testerCritere } from "../relations/aiguillage";
 import { calculerRelations } from "../relations/effets";
 import type { EtatBoard, ObjetBoard, Priorite } from "../types";
 import { conditionsRemplies, satisfait } from "./evaluation";
-import { COMPETENCES } from "./competences";
+import { COMPETENCES, SPECIALITES } from "./competences";
 import { extraitVague, MemoireDemo, type PassagesParRole } from "./memoire-demo";
 import { calculer, champsValides } from "./ordonnancement";
-import type { Automatisation, DemandeAuto, EtatAutomatisations, EtatOrchestre, ExecutionAuto, PlanAuto, RoleAuto } from "./types";
+import { LIMITE_REGISTRE } from "./types";
+import type { Automatisation, DemandeAuto, EtatAutomatisations, EtatOrchestre, EtatRegistre, ExecutionAuto, MesureCompetence, PlanAuto, RoleAuto } from "./types";
 
 const ROLES: Record<RoleAuto, string> = {
   recherche: "Recherche", conception: "Conception", redaction: "Rédaction", qualite: "Qualité",
@@ -138,6 +139,30 @@ export class AutomatisationsDemo {
       }
     }
     return etat;
+  }
+
+  registre(): EtatRegistre {
+    const sources = new Set(this.board.objets.map(o => o.id));
+    const mesures = new Map<string, MesureCompetence>();
+    let lancees = 0;
+    // Historique trié par dernière modification, avant la pagination de lire().
+    for (const e of this.executions) {
+      if (!e.missions.length || e.statut === "annulee" || !sources.has(e.plan.source_id)) continue;
+      if (++lancees > LIMITE_REGISTRE) break;
+      for (const role of e.plan.roles) {
+        const competence = e.plan.orchestre?.memoire?.[role]?.competence;
+        if (!competence || e.orchestration?.etats[role] !== "SUCCEEDED") continue;
+        const cle = role + ":" + competence;
+        const ligne = mesures.get(cle) ?? { role, competence, acceptes: 0, echecs: 0, reprises: 0, simulations: 0 };
+        ligne.simulations++;
+        mesures.set(cle, ligne);
+      }
+    }
+    return {
+      competences: [...SPECIALITES],
+      mesures: [...mesures.values()].sort((a, b) => a.competence.localeCompare(b.competence) || a.role.localeCompare(b.role)),
+      limite: LIMITE_REGISTRE, incomplet: lancees > LIMITE_REGISTRE,
+    };
   }
 
   private source(id: string) {

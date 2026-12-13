@@ -1,0 +1,58 @@
+{
+  "recouper": {
+    "nom": "Recouper les sources",
+    "consigne": "Distingue les faits confirmés, les divergences et les points sans preuve.",
+    "mots": "faits données source preuve étude mesure enquête statistique entretien",
+    "role": "recherche",
+    "indices": "recouper sources fiabilité vérifier faits étude enquête entretien preuves provenance données recherche analyser besoins"
+  },
+  "comparer": {
+    "nom": "Comparer les options",
+    "consigne": "Compare les options selon leurs avantages, leurs contraintes et leurs compromis.",
+    "mots": "option avantage contrainte compromis alternative coût choix solution variante",
+    "role": "conception",
+    "indices": "comparer comparaison alternatives options offres avantages compromis choix scénarios concurrence variantes benchmark"
+  },
+  "synthetiser": {
+    "nom": "Synthétiser",
+    "consigne": "Résume les décisions, leurs motifs et les prochaines étapes.",
+    "mots": "décision motif étape priorité échéance synthèse objectif bilan calendrier",
+    "role": "redaction",
+    "indices": "synthétiser récapituler résumer résumé synthèse décision rapport bilan présentation récapitulatif brief notes"
+  },
+  "auditer": {
+    "nom": "Vérifier les risques",
+    "consigne": "Relève les risques, les exigences non vérifiées et les contrôles à prévoir.",
+    "mots": "risque contrôle sécurité test exigence anomalie conformité erreur blocage",
+    "role": "qualite",
+    "indices": "auditer audit risque vérifier contrôle conformité validation incident test faille erreur exigence sécurité"
+  },
+  "chiffrer": {
+    "nom": "Chiffrer le projet",
+    "consigne": "Isole les montants, leurs unités et les hypothèses. Détaille les calculs et signale les données manquantes.",
+    "mots": "budget dépense chiffre coût prix tarif estimation revenu montant devis volume prévision",
+    "role": "recherche",
+    "indices": "chiffrer quantifier estimer calculer budget devis tarif montant prix dépenses coût chiffre revenu marge prévision financement"
+  },
+  "prioriser": {
+    "nom": "Prioriser les actions",
+    "consigne": "Classe les actions par impact, effort et dépendances. Justifie l’ordre proposé et indique la première étape.",
+    "mots": "priorité impact effort urgence dépendance délai échéance étape tâche action feuille calendrier",
+    "role": "conception",
+    "indices": "prioriser planifier trier classer organiser ordonner priorité impact effort urgence dépendance échéance calendrier feuille roadmap planning"
+  },
+  "vulgariser": {
+    "nom": "Adapter au public",
+    "consigne": "Explique les termes techniques avec un exemple concret. Adapte le ton et le niveau de détail au public visé.",
+    "mots": "public audience exemple message client ton besoin lecteur simplicité débutant compréhension présentation",
+    "role": "redaction",
+    "indices": "vulgariser simplifier reformuler expliquer adapter débutant client public audience lecteur langage pédagogique accessible"
+  },
+  "coherence": {
+    "nom": "Contrôler la cohérence",
+    "consigne": "Repère les contradictions entre chiffres, dates et décisions. Cite les passages concernés et propose une correction prudente.",
+    "mots": "contradiction cohérence incohérence écart divergence date référence calendrier décision total chiffre",
+    "role": "qualite",
+    "indices": "cohérence incohérence contradiction harmoniser écart divergence doublon relecture relire concordance alignement incohérent contradictoire"
+  }
+}

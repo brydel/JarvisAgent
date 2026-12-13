@@ -1,27 +1,17 @@
 """Mémoire documentaire du Board. Le classement suggère, seule une preuve relue autorise la transmission."""
 from __future__ import annotations
 
+import json
 import re
 from contextlib import closing
+from pathlib import Path
 
 from . import automatisation_etapes, board, board_relations, memoire as hygiene, missions, rag, specifications
 from .missions import MissionError
 
-# Les compétences sont des critères d'analyse. Aucune instruction, extension ou permission chargée du disque.
-COMPETENCES = {
-    "recouper": ("Recouper les sources",
-                 "Distingue les faits confirmés, les divergences et les points sans preuve.",
-                 "faits données source preuve étude mesure enquête statistique entretien"),
-    "comparer": ("Comparer les options",
-                 "Compare les options selon leurs avantages, leurs contraintes et leurs compromis.",
-                 "option avantage contrainte compromis alternative coût choix solution variante"),
-    "synthetiser": ("Synthétiser",
-                    "Résume les décisions, leurs motifs et les prochaines étapes.",
-                    "décision motif étape priorité échéance synthèse objectif bilan calendrier"),
-    "auditer": ("Vérifier les risques",
-                "Relève les risques, les exigences non vérifiées et les contrôles à prévoir.",
-                "risque contrôle sécurité test exigence anomalie conformité erreur blocage"),
-}
+# Catalogue livré avec le moteur et le Board. Aucune extension ou permission chargée depuis le poste.
+_CATALOGUE = json.loads(Path(__file__).with_name("competences.json").read_text(encoding="utf-8"))
+COMPETENCES = {cle: (fiche["nom"], fiche["consigne"], fiche["mots"]) for cle, fiche in _CATALOGUE.items()}
 SPECIALITES = {
     "recherche": "analyse chiffres recherche référence résultats méthode",
     "conception": "architecture parcours maquette conception expérience solution",

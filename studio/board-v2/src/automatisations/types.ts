@@ -2,7 +2,7 @@ export type RoleAuto = "recherche" | "conception" | "redaction" | "qualite";
 export type ConditionAuto = "p1" | "p2" | "p3" | "termine" | "texte";
 export type DeclencheurAuto = "manuel" | "priorite" | "termine";
 
-export type Competence = "recouper" | "comparer" | "synthetiser" | "auditer";
+export type Competence = keyof typeof import("../../../../lib/jarvis/competences.json");
 export interface Preuve { id: string; empreinte: string }
 export interface MemoireRole { competence: Competence; preuves: Preuve[] }
 export type Memoire = Partial<Record<RoleAuto, MemoireRole>>;
@@ -91,3 +91,21 @@ export type DemandeAuto =
   | { action: "approuver_vague"; id: string; version: number; continu: boolean }
   | { action: "suspendre_suite"; id: string; version: number }
   | { action: "approuver" | "refuser"; id: string; version: number };
+
+export const LIMITE_REGISTRE = 100;
+
+export interface MesureCompetence {
+  competence: Competence;
+  role: RoleAuto;
+  acceptes: number;
+  echecs: number;
+  reprises: number;
+  simulations: number;
+}
+
+export interface EtatRegistre {
+  competences: Competence[];
+  mesures: MesureCompetence[];
+  incomplet: boolean;
+  limite: number;
+}

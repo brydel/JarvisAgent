@@ -9,7 +9,10 @@ import { cibleEligible, sourceEligible, testerCritere, versionsAiguillage } from
 import { approbationDemo, fixtureDemo, inspectionDemo } from "./demo/fixture";
 import { creerEquipeDemo, profilsValides } from "./demo/equipe";
 import { AutomatisationsDemo } from "./automatisations/demo";
-import type { DemandeAuto, DemandeMemoire, EtatAutomatisations, ResultatMemoire } from "./automatisations/types";
+import { PAR_ROLE, SPECIALITES } from "./automatisations/competences";
+import { champsValides } from "./automatisations/ordonnancement";
+import { LIMITE_REGISTRE } from "./automatisations/types";
+import type { DemandeAuto, DemandeMemoire, EtatAutomatisations, EtatRegistre, ResultatMemoire, RoleAuto } from "./automatisations/types";
 import type { DemandeMission } from "./components/DialogueMission";
 
 const ENTETE = { "Content-Type": "application/json", "X-Jarvis-Studio": "1" } as const;
@@ -28,6 +31,32 @@ async function json<T>(chemin: string, init?: RequestInit): Promise<T> {
 }
 export const poster = <T,>(chemin: string, corps: unknown, signal?: AbortSignal) =>
   json<T>(chemin, { method: "POST", headers: ENTETE, body: JSON.stringify(corps), signal });
+
+/** Chaque exécution lance au plus une tâche par rôle, avec trois essais au maximum. */
+function registreValide(donnees: unknown): donnees is EtatRegistre {
+  if (!champsValides(donnees, ["competences", "mesures", "limite", "incomplet"])) return false;
+  const { competences, mesures, limite, incomplet } = donnees as EtatRegistre;
+  if (limite !== LIMITE_REGISTRE || typeof incomplet !== "boolean" ||
+    !Array.isArray(competences) || competences.length > SPECIALITES.length ||
+    !Array.isArray(mesures) || mesures.length > competences.length * Object.keys(PAR_ROLE).length) return false;
+  const disponibles = new Set(competences);
+  if (disponibles.size !== competences.length || competences.some(c => !SPECIALITES.includes(c))) return false;
+  const couples = new Set<string>();
+  const totaux = new Map<RoleAuto, number>();
+  for (const ligne of mesures) {
+    if (!champsValides(ligne, ["competence", "role", "acceptes", "echecs", "reprises", "simulations"])) return false;
+    const { competence, role, acceptes, echecs, reprises, simulations } = ligne;
+    if (!disponibles.has(competence) || typeof role !== "string" || !Object.hasOwn(PAR_ROLE, role) ||
+      ![acceptes, echecs, reprises, simulations].every(n => Number.isSafeInteger(n) && n >= 0) ||
+      reprises > 2 * (acceptes + echecs)) return false;
+    const cle = role + ":" + competence;
+    const total = (totaux.get(role) ?? 0) + acceptes + echecs + simulations;
+    if (couples.has(cle) || total > limite) return false;
+    couples.add(cle);
+    totaux.set(role, total);
+  }
+  return true;
+}
 
 export interface NouvelObjet {
   type: ObjetBoard["type"];
@@ -95,6 +124,7 @@ export interface Source {
   lier(source: string, cible: string, libelle: string, style: StyleLien): Promise<string>;
   aiguiller(a: Aiguillage): Promise<{ liens: string[] }>;
   automatisations(signal?: AbortSignal): Promise<EtatAutomatisations>;
+  registreCompetences(signal?: AbortSignal): Promise<EtatRegistre>;
   memoireOrchestre(demande: DemandeMemoire, signal?: AbortSignal): Promise<ResultatMemoire>;
   modifierAutomatisation(demande: DemandeAuto): Promise<EtatAutomatisations>;
   modifierLien(id: string, champs: { libelle?: string; style?: StyleLien; supprime?: boolean }, version?: number): Promise<{ version?: number }>;
@@ -189,6 +219,13 @@ export class SourceReelle implements Source {
   automatisations(signal?: AbortSignal) {
     return json<EtatAutomatisations>("/api/v2/automatisations?espace=" + encodeURIComponent(this.espace), { signal });
   }
+  async registreCompetences(signal?: AbortSignal) {
+    const chemin = "/api/v2/automatisations/registre?espace=" + encodeURIComponent(this.espace);
+    const registre = await json<unknown>(chemin, { signal, cache: "no-store" });
+    signal?.throwIfAborted();
+    if (!registreValide(registre)) throw new ErreurApi("Registre des compétences invalide.", 502);
+    return registre;
+  }
   memoireOrchestre(demande: DemandeMemoire, signal?: AbortSignal) {
     return poster<ResultatMemoire>("/api/v2/automatisations/memoire", { ...demande, espace: this.espace }, signal);
   }
@@ -282,6 +319,10 @@ export class SourceDemo implements Source {
   async automatisations(signal?: AbortSignal) {
     signal?.throwIfAborted();
     return this.automates.lire();
+  }
+  async registreCompetences(signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    return this.automates.registre();
   }
   memoireOrchestre(demande: DemandeMemoire, signal?: AbortSignal) {
     return this.automates.memoire.chercher(demande, signal);

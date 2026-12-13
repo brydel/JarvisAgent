@@ -309,12 +309,18 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError
                 self._json(200, {**board.lire(org, board.nom_espace((q.get("espace") or ["accueil"])[0]),
                                               objets=ids, liens=liens), "reglages": missions.reglages_board(org)})
-            elif route == "/api/v2/automatisations":
-                from . import automatisations
+            elif route in ("/api/v2/automatisations", "/api/v2/automatisations/registre"):
                 params = parse_qs(url.query, keep_blank_values=True)
                 if set(params) != {"espace"} or len(params["espace"]) != 1:
                     raise ValueError
-                self._json(200, automatisations.lire(org, params["espace"][0]))
+                espace = params["espace"][0]
+                if route.endswith("/registre"):
+                    from . import memoire_orchestre, mesures_competences
+                    self._json(200, {**mesures_competences.lire(org, espace),
+                                     "competences": list(memoire_orchestre.COMPETENCES)})
+                else:
+                    from . import automatisations
+                    self._json(200, automatisations.lire(org, espace))
             elif route == "/api/v2/espaces":
                 self._json(200, {"espaces": board.espaces(org)})
             elif route == "/api/v2/conversations":

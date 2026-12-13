@@ -55,7 +55,7 @@ export function MenuContextuel({ menu, extra, fermer }: {
   if (!commandes.length) return null;
   return (
     <div ref={ref} className="menu-contextuel" role="menu" aria-label={c.lien ? "Actions de la relation" : c.selection.length ? "Actions de la sélection" : "Actions du canevas"}
-      style={{ left: pos.x, top: pos.y }} onContextMenu={(e) => e.preventDefault()}
+      style={{ left: pos.x, top: pos.y, maxWidth: "calc(100vw - 16px)" }} onContextMenu={(e) => e.preventDefault()}
       onKeyDown={(e) => {
         if (e.key === "Escape") { e.stopPropagation(); fermer(); }
         else if (e.key === "ArrowDown") { e.preventDefault(); deplacer(1); }

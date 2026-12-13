@@ -1,4 +1,4 @@
-import { COMPETENCES } from "./competences";
+import COMPETENCES from "../../../../lib/jarvis/competences.json" with { type: "json" };
 import type { CalculOrchestre, ConfigurationOrchestre, Memoire, RoleAuto } from "./types";
 
 const ROLES = new Set<RoleAuto>(["recherche", "conception", "redaction", "qualite"]);

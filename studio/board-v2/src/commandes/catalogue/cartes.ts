@@ -1,7 +1,7 @@
 // Cartes intelligentes : chaque type de carte déclare ici ses actions contextuelles. Elles apparaissent dans la barre
 // flottante au-dessus de la sélection et dans le menu contextuel, et restent trouvables dans la palette.
 // Aucune de ces actions ne lance un agent ni un effet externe sans que le libellé le dise.
-import { GitFork, BookOpen, BrainCircuit, FileCheck2, FileWarning, ImageDown, Link2, ListTodo, Minimize2, PanelRight, ScanSearch, Sparkles, Spline, ThumbsUp, Trash2, Waypoints, Workflow } from "lucide-react";
+import { GitFork, BookOpen, BrainCircuit, FileCheck2, FileWarning, ImageDown, LibraryBig, Link2, ListTodo, Minimize2, PanelRight, ScanSearch, Sparkles, Spline, ThumbsUp, Trash2, Waypoints, Workflow } from "lucide-react";
 import { cartesProches, estLivrable } from "../../cartes/etat";
 import { COULEURS, type NomCouleur } from "../../etat/ui";
 import { TAILLES } from "../../nodes/contexte";
@@ -117,7 +117,7 @@ function sourceAutomatisation(c: ContexteBoard): string | undefined {
   return o && sourceEligible(o) ? o.id : undefined;
 }
 
-const automatisations = ([
+export const MENU_AUTOMATISATIONS = [
   { mode: "automatisations", libelle: "Automatisations", icone: Workflow,
     motsCles: "automatiser étapes déclencheur conditions agents validation" },
   { mode: "orchestre", libelle: "Chef d’orchestre", icone: Waypoints,
@@ -126,12 +126,16 @@ const automatisations = ([
     motsCles: "planificateur planification objectif proposer parcours étapes agents" },
   { mode: "memoire", libelle: "Mémoire contextuelle", icone: BrainCircuit,
     motsCles: "contexte retrouver cartes sources projet agents" },
-] as const).map(({ mode, ...commande }): Commande<ContexteBoard> => ({
+  { mode: "registre", libelle: "Registre de compétences", icone: LibraryBig,
+    motsCles: "skills spécialités agents équipe recommandation" },
+] as const;
+
+const automatisations = MENU_AUTOMATISATIONS.map(({ mode, ...commande }): Commande<ContexteBoard> => ({
   id: "carte." + mode, ...commande, categorie: "Carte", niveau: "lecture", emplacements: ["menu"],
   concerne: (c) => !c.lien && !!sourceAutomatisation(c),
-  // Pour la mémoire et le planificateur, seul le menu contextuel exige une carte source.
+  // La palette ouvre tous les outils. Seuls les deux éditeurs sont aussi accessibles au clic droit sans source.
   disponible: (c) => !enLecture(c) && !c.lien
-    && (!c.point || (mode !== "planifier" && mode !== "memoire") || !!sourceAutomatisation(c)),
+    && (!c.point || mode === "automatisations" || mode === "orchestre" || !!sourceAutomatisation(c)),
   raison: raisonLecture,
   executer: (c) => c.b.ouvrirAutomatisations(mode, sourceAutomatisation(c)),
 }));

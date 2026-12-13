@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
-import { ArrowLeft, BrainCircuit, Check, CircleDashed, Gauge, Minus, Plus, RotateCcw, Sparkles, Split, Trash2 } from "lucide-react";
+import { ArrowLeft, BrainCircuit, Check, ChevronRight, CircleDashed, Gauge, LibraryBig, Minus, Plus, RotateCcw, Sparkles, Split, Trash2 } from "lucide-react";
+import { COMPETENCES } from "./competences";
 import { ROLES } from "./Parcours";
 import { Schema } from "./Schema";
 import { calculer, consigneValide } from "./ordonnancement";
@@ -17,8 +18,8 @@ function Compteur({ valeur, min, max, moins, plus, modifier }: {
 }
 
 type Props = { plan: PlanOrchestre; titre: string; changer(p: PlanOrchestre): void; lecture: boolean;
-  planifier(): void; memoire(role?: RoleAuto): void };
-export function Orchestre({ plan, titre, changer, lecture, planifier, memoire }: Props) {
+  planifier(): void; memoire(role?: RoleAuto): void; registre(role?: RoleAuto): void };
+export function Orchestre({ plan, titre, changer, lecture, planifier, memoire, registre }: Props) {
   const [selection, choisir] = useState<RoleAuto>();
   const panneau = useRef<HTMLDivElement>(null);
   const { roles, orchestre: config } = plan;
@@ -27,6 +28,8 @@ export function Orchestre({ plan, titre, changer, lecture, planifier, memoire }:
   const gain = calcul.vagues.length - minimum;
   const absents = EQUIPE.filter(r => !roles.includes(r));
   const role = selection && roles.includes(selection) ? selection : undefined;
+  const competence = role && config.memoire?.[role]?.competence;
+  const nombre = Object.keys(config.memoire ?? {}).length;
   const passages = (role ? [role] : roles).reduce((n, r) => n + (config.memoire?.[r]?.preuves.length ?? 0), 0);
   function regler(modif: Partial<ConfigurationOrchestre>) {
     changer({ ...plan, orchestre: { ...config, ...modif } });
@@ -48,6 +51,10 @@ export function Orchestre({ plan, titre, changer, lecture, planifier, memoire }:
           {!role && !lecture && <button type="button" className="rp-ouvrir" onClick={planifier}><Sparkles size={15}/>Planifier</button>}
         </div>
       </div>
+      <button type="button" className="rg-ouvrir" aria-label="Registre de compétences" onClick={() => registre(role)}>
+        <LibraryBig size={16}/>{competence ? COMPETENCES[competence].nom : "Registre de compétences"}
+        <span>{!role && nombre > 0 && nombre + " / " + roles.length}<ChevronRight size={15}/></span>
+      </button>
       <fieldset disabled={lecture} className="ro-reglages ra-editeur" key={role ?? "pilotage"}>
         {role ? <>
           <div className="ro-role">
