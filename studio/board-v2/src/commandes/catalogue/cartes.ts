@@ -1,7 +1,7 @@
 // Cartes intelligentes : chaque type de carte déclare ici ses actions contextuelles. Elles apparaissent dans la barre
 // flottante au-dessus de la sélection et dans le menu contextuel, et restent trouvables dans la palette.
 // Aucune de ces actions ne lance un agent ni un effet externe sans que le libellé le dise.
-import { GitFork, BookOpen, FileCheck2, FileWarning, ImageDown, Link2, ListTodo, Minimize2, PanelRight, ScanSearch, Spline, ThumbsUp, Trash2, Waypoints, Workflow } from "lucide-react";
+import { GitFork, BookOpen, FileCheck2, FileWarning, ImageDown, Link2, ListTodo, Minimize2, PanelRight, ScanSearch, Sparkles, Spline, ThumbsUp, Trash2, Waypoints, Workflow } from "lucide-react";
 import { cartesProches, estLivrable } from "../../cartes/etat";
 import { COULEURS, type NomCouleur } from "../../etat/ui";
 import { TAILLES } from "../../nodes/contexte";
@@ -112,20 +112,25 @@ const relations: Commande<ContexteBoard>[] = (Object.keys(NOMS_RELATION) as Styl
   },
 }));
 
-const automatisations = [
-  { id: "carte.automatisations", libelle: "Automatisations", icone: Workflow, orchestre: false,
+function sourceAutomatisation(c: ContexteBoard): string | undefined {
+  const o = un(c);
+  return o && sourceEligible(o) ? o.id : undefined;
+}
+
+const automatisations = ([
+  { mode: "automatisations", libelle: "Automatisations", icone: Workflow,
     motsCles: "automatiser étapes déclencheur conditions agents validation" },
-  { id: "carte.orchestre", libelle: "Chef d’orchestre", icone: Waypoints, orchestre: true,
+  { mode: "orchestre", libelle: "Chef d’orchestre", icone: Waypoints,
     motsCles: "chef d'orchestre orchestration agents vagues parallèles dépendances budget autonomie" },
-].map(({ orchestre, ...commande }): Commande<ContexteBoard> => ({
-  ...commande, categorie: "Carte", niveau: "lecture", emplacements: ["menu"],
-  concerne: (c) => !c.lien && !!un(c) && sourceEligible(un(c)!),
-  disponible: (c) => !enLecture(c) && !c.lien,
+  { mode: "planifier", libelle: "Planifier avec Roseline", icone: Sparkles,
+    motsCles: "planificateur planification objectif proposer parcours étapes agents" },
+] as const).map(({ mode, ...commande }): Commande<ContexteBoard> => ({
+  id: "carte." + mode, ...commande, categorie: "Carte", niveau: "lecture", emplacements: ["menu"],
+  concerne: (c) => !c.lien && !!sourceAutomatisation(c),
+  // La palette accepte une ouverture générale. Un clic droit doit viser une carte à planifier.
+  disponible: (c) => !enLecture(c) && !c.lien && (mode !== "planifier" || !c.point || !!sourceAutomatisation(c)),
   raison: raisonLecture,
-  executer: (c) => {
-    const o = un(c);
-    c.b.ouvrirAutomatisations(o && sourceEligible(o) ? o.id : undefined, orchestre);
-  },
+  executer: (c) => c.b.ouvrirAutomatisations(mode, sourceAutomatisation(c)),
 }));
 
 export const commandesCartes: Commande<ContexteBoard>[] = [

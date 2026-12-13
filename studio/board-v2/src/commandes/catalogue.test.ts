@@ -60,7 +60,7 @@ function double(objets: ObjetBoard[], liens: LienBoard[] = []): Double {
     ajuster: () => { d.journal.push("ajuster"); }, zoomer: (f) => { d.journal.push(`zoomer:${f}`); }, zoomA: (z) => { d.journal.push(`zoomA:${z}`); },
     cadrer: (z) => { d.journal.push(`cadrer:${z.x},${z.y}`); }, montrer: (z) => { d.journal.push(`montrer:${z.x},${z.y}`); }, centreVue: () => ({ x: 0, y: 0 }),
     toast: (t) => { d.toasts.push(t); }, ouvrirAiguillage: (id, cible) => { d.journal.push(`regle:${id}:${cible}`); },
-    ouvrirAutomatisations: (id, orchestre) => { d.journal.push(`${orchestre ? "orchestre" : "automatisations"}:${id ?? "toutes"}`); },
+    ouvrirAutomatisations: (mode, id) => { d.journal.push(`${mode}:${id ?? "toutes"}`); },
     ouvrirFiche: (id) => { d.journal.push(`fiche:${id}`); }, ouvrirMission: () => { d.journal.push("mission"); }, saisirLien: () => { d.journal.push("lien"); },
     choisirFichiers: (a) => { d.journal.push(`fichiers:${a}`); }, collerPressePapiers: async () => { d.journal.push("pressePapiers"); },
     contextualiser: (id) => { d.journal.push(`analyser:${id}`); }, exporterPng: async (ids, nom) => { d.journal.push(`png:${ids.join(",")}:${nom}`); },
@@ -218,7 +218,7 @@ describe("catalogue des commandes du Board", () => {
   it("chaque commande a un identifiant « domaine.action », un libellé français et une catégorie", () => {
     const d = double([carte("A")]);
     const toutes = registre.toutes();
-    expect(toutes.length).toBe(116);
+    expect(toutes.length).toBe(117);
     for (const c of toutes) {
       expect(c.id).toMatch(/^[a-z]+(\.[a-zA-Z0-9]+)+$/);
       expect(libelleDe(c, ctx(d, ["A"])).length).toBeGreaterThan(3);
@@ -354,7 +354,7 @@ describe("catalogue des commandes du Board", () => {
     expect(d.toasts[1]).toBe("Aucune carte ne partage de mots avec celle-ci");
   });
 
-  it.each(["automatisations", "orchestre"])("ouvre le mode %s depuis la palette ou une carte source unique, sans lancer de mission", async mode => {
+  it.each(["automatisations", "orchestre", "planifier"])("ouvre le mode %s depuis la palette ou une carte source unique, sans lancer de mission", async mode => {
     const d = double([carte("A"), carte("B", { type: "image" })]);
     const id = "carte." + mode;
     expect(registre.disponibles(ctx(d), "palette").map(c => c.id)).toContain(id);
@@ -366,6 +366,16 @@ describe("catalogue des commandes du Board", () => {
     d.b.ui.definir({ presentation: 0 });
     expect(registre.disponible(id, ctx(d, ["A"]))).toBe(false);
     expect(d.journal).toEqual([`${mode}:toutes`, `${mode}:A`, `${mode}:toutes`, `${mode}:toutes`]);
+  });
+
+  it("propose Planifier avec Roseline au clic droit sur une carte source uniquement", () => {
+    const d = double([carte("A"), carte("B", { type: "image" })]);
+    const proposer = (selection: string[]) => registre.proposees(ctx(d, selection, { point: { x: 42, y: 18 } }), "menu")
+      .find(p => p.cmd.id === "carte.planifier");
+    expect(proposer(["A"])?.cmd.libelle).toBe("Planifier avec Roseline");
+    expect(proposer(["B"])).toBeUndefined();
+    expect(proposer(["A", "B"])).toBeUndefined();
+    expect(proposer([])).toBeUndefined();
   });
 
   it("relations : le type se choisit, il n'a pas d'effet métier ici", async () => {

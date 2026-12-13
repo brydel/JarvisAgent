@@ -4,6 +4,7 @@ export type DeclencheurAuto = "manuel" | "priorite" | "termine";
 
 export type ConfigurationOrchestre = {
   dependances: Partial<Record<RoleAuto, RoleAuto[]>>;
+  consignes?: Partial<Record<RoleAuto, string>>;
   parallele: number;
   budget: number;
   autonomie: "vague" | "parcours";

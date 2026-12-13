@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { ArrowLeft, Check, CircleDashed, Gauge, Minus, Plus, RotateCcw, Sparkles, Split, Trash2, Users } from "lucide-react";
 import { ROLES } from "./Parcours";
 import { Schema } from "./Schema";
-import { calculer } from "./ordonnancement";
+import { calculer, consigneValide } from "./ordonnancement";
 import { capaciteUtile, EQUIPE, equipe, proposer, relier, type PlanOrchestre } from "./strategie";
 import type { ConfigurationOrchestre, RoleAuto } from "./types";
 
@@ -16,8 +16,8 @@ function Compteur({ valeur, min, max, moins, plus, modifier }: {
   </div>;
 }
 
-type Props = { plan: PlanOrchestre; titre: string; changer(p: PlanOrchestre): void; lecture: boolean };
-export function Orchestre({ plan, titre, changer, lecture }: Props) {
+type Props = { plan: PlanOrchestre; titre: string; changer(p: PlanOrchestre): void; lecture: boolean; planifier(): void };
+export function Orchestre({ plan, titre, changer, lecture, planifier }: Props) {
   const [selection, choisir] = useState<RoleAuto>();
   const panneau = useRef<HTMLDivElement>(null);
   const { roles, orchestre: config } = plan;
@@ -40,7 +40,8 @@ export function Orchestre({ plan, titre, changer, lecture }: Props) {
       <div className="ro-tete">
         {role ? <button type="button" onClick={() => choisir(undefined)}><ArrowLeft size={16}/>Pilotage</button> :
           <strong><Gauge size={18}/>Pilotage</strong>}
-        <span><Users size={15}/>{roles.length} rôle{roles.length > 1 ? "s" : ""}</span>
+        {!role && !lecture ? <button type="button" className="rp-ouvrir" onClick={planifier}><Sparkles size={15}/>Planifier</button> :
+          <span><Users size={15}/>{roles.length} rôle{roles.length > 1 ? "s" : ""}</span>}
       </div>
       <fieldset disabled={lecture} className="ro-reglages ra-editeur" key={role ?? "pilotage"}>
         {role ? <>
@@ -48,6 +49,12 @@ export function Orchestre({ plan, titre, changer, lecture }: Props) {
             <h3>{ROLES[role].nom}</h3>
             <p>{ROLES[role].texte} · {calcul.essais[role]} essai{calcul.essais[role] === 1 ? "" : "s"} maximum</p>
           </div>
+          <Consigne nom={ROLES[role].nom} valeur={config.consignes?.[role] ?? ""} modifier={texte => {
+            const consignes = { ...config.consignes };
+            if (texte) consignes[role] = texte;
+            else delete consignes[role];
+            regler({ consignes });
+          }}/>
           <div className="ro-liens">
             <strong>Livrables à recevoir</strong>
             <p>La carte source est toujours transmise.</p>
@@ -110,4 +117,20 @@ export function Orchestre({ plan, titre, changer, lecture }: Props) {
       </fieldset>
     </div>
   </div>;
+}
+
+function Consigne({ nom, valeur, modifier }: { nom: string; valeur: string; modifier(texte: string): void }) {
+  const [saisie, saisir] = useState<string>();
+  const texte = saisie ?? valeur;
+  return <label className="cx-champ rp-consigne">
+    <span>Consigne de {nom}</span>
+    <textarea rows={3} value={texte} maxLength={360} placeholder="Précise le livrable attendu…"
+      onBlur={() => saisir(undefined)} onChange={e => {
+        const t = e.target.value.replace(/\s+/gu, " ");
+        if (!t.trim() || consigneValide(t.trim())) {
+          saisir(t);
+          modifier(t.trim());
+        }
+      }}/>
+  </label>;
 }
