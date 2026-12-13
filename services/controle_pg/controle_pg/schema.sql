@@ -205,6 +205,13 @@ CREATE INDEX IF NOT EXISTS board_executions_mission ON board_executions (tenant_
 CREATE UNIQUE INDEX IF NOT EXISTS board_executions_active ON board_executions (tenant_id, automatisation_id)
     WHERE statut IN ('validation', 'en_cours');
 
+-- Historique publié de l'atelier : la clé permet de relire exactement la version attachée à un plan.
+CREATE TABLE IF NOT EXISTS board_competences (
+    tenant_id TEXT NOT NULL REFERENCES organisations(id), espace TEXT NOT NULL, id TEXT NOT NULL,
+    version INTEGER NOT NULL CHECK (version BETWEEN 1 AND 20),
+    fiche TEXT NOT NULL, cree DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (tenant_id, espace, id, version));
+
 INSERT INTO meta VALUES ('schema_version', '4') ON CONFLICT (cle) DO UPDATE SET valeur = excluded.valeur;
 
 -- --- RLS : une politique par table, sur le tenant du contexte ---------------------------------------------------
@@ -216,7 +223,7 @@ BEGIN
                            'board_liens', 'board_assets', 'board_commentaires', 'effets_outbox', 'effets_inbox',
                            'board_references', 'board_reference_fragments', 'board_reference_fichiers',
                            'board_relectures', 'board_versions_texte', 'conversation_fils', 'conversation_tours',
-                           'board_automatisations', 'board_executions'] LOOP
+                           'board_automatisations', 'board_executions', 'board_competences'] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('DROP POLICY IF EXISTS par_tenant ON %I', t);
     EXECUTE format('CREATE POLICY par_tenant ON %I USING (tenant_id = current_setting(''jarvis.tenant_id'', true)) '

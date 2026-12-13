@@ -6,7 +6,7 @@ import re
 from contextlib import closing
 from pathlib import Path
 
-from . import automatisation_etapes, board, board_relations, memoire as hygiene, missions, rag, specifications
+from . import atelier, automatisation_etapes, board, board_relations, memoire as hygiene, missions, rag, specifications
 from .missions import MissionError
 
 # Catalogue livré avec le moteur et le Board. Aucune extension ou permission chargée depuis le poste.
@@ -30,9 +30,11 @@ def valider(roles: list[str], memoire: dict) -> None:
     if not isinstance(memoire, dict) or any(role not in roles for role in memoire):
         raise MissionError("board", "La mémoire est réservée aux rôles du plan.")
     for choix in memoire.values():
-        if (not isinstance(choix, dict) or set(choix) != {"competence", "preuves"}
+        if (not isinstance(choix, dict) or set(choix) - {"atelier"} != {"competence", "preuves"}
                 or not isinstance(choix["competence"], str) or choix["competence"] not in COMPETENCES):
             raise MissionError("board", "Choisissez une compétence documentaire.")
+        if "atelier" in choix:
+            atelier.valider_reference(choix["atelier"])
         preuves = choix["preuves"]
         if not isinstance(preuves, list) or len(preuves) > PREUVES_MAX:
             raise MissionError("board", "Choisissez au plus trois passages par rôle.")
@@ -142,14 +144,15 @@ def resoudre(c, tenant: str, espace: str, source_id: str, memoire: dict, *, verr
         raise MissionError("conflit", "Un passage a changé ou est indisponible. Revois la mémoire du plan.")
     return selection
 
-def _classer(lignes, d, source, selection):
+
+def _classer(lignes, d, source, selection, mots_competence):
     """Fusion pondérée des rangs BM25. La recherche explicite restreint les propositions sans élargir l'accès."""
     retenus = {p["id"] for p in selection}
     documents = [(i, rag.normaliser(l["titre"][:100] + " " + l["section"][:80] + " "
                                     + l["texte"][:rag.FRAGMENT_MAX])) for i, l in lignes.items() if i not in retenus]
     axes = [("Recherche", d["recherche"], 8), ("Objectif", d["nom"], 5),
             ("Consigne", d["consigne"], 4), ("Carte source", source[:500], 2),
-            ("Compétence", COMPETENCES[d["competence"]][2], 3), ("Rôle", SPECIALITES[d["role"]], 1)]
+            ("Compétence", mots_competence, 3), ("Rôle", SPECIALITES[d["role"]], 1)]
     jetons = rag.preparer_bm25(documents)
     scores, raisons = {}, {}
     for nom, texte, poids in axes:
@@ -177,7 +180,7 @@ def _classer(lignes, d, source, selection):
 def chercher(tenant: str, demande: dict) -> dict:
     champs = {"espace", "source_id", "nom", "consigne", "role", "recherche", "competence", "preuves"}
     d = demande
-    if (not isinstance(d, dict) or set(d) != champs
+    if (not isinstance(d, dict) or set(d) - {"atelier"} != champs
             or not isinstance(d["source_id"], str) or not re.fullmatch(r"BO-[0-9a-f]{12}", d["source_id"])
             or not isinstance(d["role"], str) or d["role"] not in specifications.ROLES_EQUIPE
             or any(not isinstance(d[k], str) or len(d[k]) > maximum or not d[k].isprintable()
@@ -186,16 +189,22 @@ def chercher(tenant: str, demande: dict) -> dict:
     espace, oid, role = d["espace"], d["source_id"], d["role"]
     board._espace_exact(espace)
     memoire = {role: {"competence": d["competence"], "preuves": d["preuves"]}}
+    if "atelier" in d:
+        memoire[role]["atelier"] = d["atelier"]
     valider([role], memoire)
     with closing(missions._connecter(tenant)) as c:
         o = c.execute("SELECT * FROM board_objets WHERE tenant_id=? AND espace=? AND id=? AND supprime=0",
                       (tenant, espace, oid)).fetchone()
         if not o:
             raise MissionError("inconnue", "Carte introuvable dans ce projet.")
+        mots = COMPETENCES[d["competence"]][2]
+        if "atelier" in d:
+            fiche = atelier.resoudre(c, tenant, espace, memoire)[role]
+            mots += " " + fiche["mots"]
         source = automatisation_etapes._source(c, tenant, espace, o)
         lignes, incomplets = _lignes(c, tenant, espace, oid)
         ids = {p["id"] for p in d["preuves"]}
         absents = ids.difference(lignes)
         hors_fenetre, _ = _lignes(c, tenant, espace, oid, ids=absents)
     selection = _selection({i: lignes[i] for i in ids if i in lignes} | hors_fenetre, memoire)[role]
-    return {"propositions": _classer(lignes, d, source, selection), "selection": selection, "incomplets": incomplets}
+    return {"propositions": _classer(lignes, d, source, selection, mots), "selection": selection, "incomplets": incomplets}

@@ -3,6 +3,10 @@ import { ArrowRight, BrainCircuit, Calculator, ChartNoAxesColumn, Check, Chevron
   FileText, GitCompare, ListOrdered, MessagesSquare, SearchCheck, ShieldCheck, Sparkles, Target, TextSearch } from "lucide-react";
 import type { Source } from "../api";
 import { COMPETENCES } from "./competences";
+import { PencilRuler } from "lucide-react";
+import { reference, retrouver, suggestions } from "./atelier-moteur";
+import type { Bibliotheque } from "./bibliotheque";
+import type { ReferenceAtelier, VersionAtelier } from "./types";
 import { calculer } from "./ordonnancement";
 import { ROLES } from "./Parcours";
 import { planifier, type Proposition } from "./planification";
@@ -11,6 +15,7 @@ import type { PlanOrchestre } from "./strategie";
 import type { Competence, EtatRegistre, RoleAuto } from "./types";
 
 type Props = {
+  bibliotheque: Bibliotheque; atelier(p: PlanOrchestre): void;
   source: Source; plan: PlanOrchestre; version: number; titre: string; initial?: RoleAuto; blocage: string;
   suspendu: boolean; modifier(v: boolean): void; retour(): void; appliquer(p: PlanOrchestre, enrichir: boolean): void;
 };
@@ -55,20 +60,21 @@ function Resultats({ attribution: { role, choix }, etat, apprendre, regler }: {
   </details>;
 }
 
-function Fiche({ attribution, choisir }: { attribution: Attribution; choisir(c: Competence): void }) {
+function Fiche({ attribution, choisir, version }: { attribution: Attribution; choisir(c: Competence): void; version?: VersionAtelier }) {
   const { choix, role, active, imposee, classement } = attribution;
   const recommandee = classement[0]!.competence;
-  const fiche = COMPETENCES[choix.competence];
+  const fiche = version ?? COMPETENCES[choix.competence];
   return <section className="rg-inspecteur" aria-label={"Compétences pour " + ROLES[role].nom}>
     <div className="rg-fiche" aria-live="polite">
       <Insigne key={choix.competence} competence={choix.competence}/>
       <div>
-        <small>{!active ? "Suggestion" : imposee ? "Ton choix" : "Recommandée"} · {ROLES[role].nom}</small>
+        <small>{version ? "Projet · v" + version.version : !active ? "Suggestion" : imposee ? "Ton choix" : "Recommandée"} · {ROLES[role].nom}</small>
         <h3>{fiche.nom}</h3><p>{fiche.consigne}</p>
-        <div className="rg-motifs">{choix.indices.length ? <>{choix.indices.length > 1 ? "Mots repérés" : "Mot repéré"}
+        <div className="rg-motifs">{version ? "Base · " + COMPETENCES[version.competence].nom :
+          choix.indices.length ? <>{choix.indices.length > 1 ? "Mots repérés" : "Mot repéré"}
           {choix.indices.slice(0, 3).map(mot => <span key={mot}>{mot}</span>)}</> :
           fiche.role === role ? ROLES[role].texte : "Compétence transversale"}
-          {!!choix.ajustement && <span>Historique pris en compte</span>}
+          {!version && !!choix.ajustement && <span>Historique pris en compte</span>}
         </div>
       </div>
     </div>
@@ -76,7 +82,7 @@ function Fiche({ attribution, choisir }: { attribution: Attribution; choisir(c: 
       <small><Sparkles size={13}/>Recommandée</small></div>
     <div className="rg-grille">
       {classement.map(({ competence: c }) => {
-        const Icone = ICONES[c], selection = active && choix.competence === c;
+        const Icone = ICONES[c], selection = active && !version && choix.competence === c;
         return <button type="button" key={c} aria-label={COMPETENCES[c].nom} aria-pressed={selection} onClick={() => choisir(c)}>
           <Icone size={17}/>{COMPETENCES[c].nom}
           <span>{c === recommandee && <Sparkles size={13} aria-label="Recommandée"/>}{selection && <Check size={16}/>}</span>
@@ -86,7 +92,8 @@ function Fiche({ attribution, choisir }: { attribution: Attribution; choisir(c: 
   </section>;
 }
 
-export function Registre({ source, plan, version, titre, initial, blocage, suspendu, modifier, retour, appliquer }: Props) {
+export function Registre({ source, plan, version, titre, initial, blocage, suspendu, modifier, retour, appliquer,
+  bibliotheque, atelier }: Props) {
   const [origine] = useState({ plan, version });
   const [etat, recevoir] = useState<EtatRegistre>();
   const [revision, relire] = useState(0);
@@ -96,15 +103,30 @@ export function Registre({ source, plan, version, titre, initial, blocage, suspe
   const [erreur, avertir] = useState("");
   const [role, ouvrir] = useState(initial ?? plan.roles[0]!);
   const [choix, affecter] = useState(() => choixInitiaux(plan));
+  const [references, epingler] = useState<Partial<Record<RoleAuto, ReferenceAtelier>>>(() =>
+    Object.fromEntries(plan.roles.map(r => [r, plan.orchestre.memoire?.[r]?.atelier])));
+  const { versions } = bibliotheque;
   const [apprendre, regler] = useState(true);
   const courant = proposition?.plan ?? origine.plan;
   const modifie = objectif !== courant.nom;
   const equipe = etat ? attribuer(courant, etat, choix, apprendre) : [];
   const attribution = equipe.find(a => a.role === role);
+  const retenue = retrouver(versions, references[role]);
+  const propositions = suggestions(versions, courant, role).filter(({ v }) => etat?.competences.includes(v.competence));
+  function resultat() {
+    const p = specialiser(courant, equipe);
+    for (const r of courant.roles) {
+      const reglage = p.orchestre.memoire?.[r];
+      if (reglage && references[r]) reglage.atelier = references[r];
+    }
+    return p;
+  }
   const vagues = calculer(courant.roles, courant.orchestre).vagues;
   const obstacle = blocage || (origine.version !== version ? "Le plan a changé. Rouvre le registre." : "");
-  const indisponible = etat && Object.values(choix).some(c => c && !etat.competences.includes(c));
-  const interdit = !!obstacle || !attribution || modifie || !!erreur || indisponible || !objectif.trim();
+  const chargement = !bibliotheque.prete && !!Object.values(references).some(Boolean);
+  const indisponible = (etat && Object.values(choix).some(c => c && !etat.competences.includes(c))) ||
+    (bibliotheque.prete && courant.roles.some(r => references[r] && !retrouver(versions, references[r])));
+  const interdit = !!obstacle || !attribution || modifie || !!erreur || indisponible || chargement || !objectif.trim();
   useEffect(() => {
     const controle = new AbortController();
     source.registreCompetences(controle.signal).then(r => {
@@ -122,7 +144,7 @@ export function Registre({ source, plan, version, titre, initial, blocage, suspe
     const resultat = planifier(origine.plan, objectif);
     if ("erreur" in resultat) { avertir(resultat.erreur); return; }
     avertir(""); saisir(resultat.plan.nom); remplacer(resultat);
-    ouvrir(resultat.plan.roles[0]!); affecter({}); modifier(true);
+    ouvrir(resultat.plan.roles[0]!); affecter({}); epingler({}); modifier(true);
   }
 
   return <>
@@ -156,23 +178,44 @@ export function Registre({ source, plan, version, titre, initial, blocage, suspe
               const Icone = ROLES[r].icone;
               return <button key={r} type="button" aria-label={ROLES[r].nom} aria-pressed={r === role} onClick={() => ouvrir(r)}>
                 <i><Icone size={19}/></i><span><strong>{ROLES[r].nom}</strong>
-                  <small>{active ? COMPETENCES[c.competence].nom : "Sans compétence"}</small></span>
+                  <small>{active ? retrouver(versions, references[r])?.nom ?? COMPETENCES[c.competence].nom : "Sans compétence"}</small></span>
                 <ChevronRight size={16}/>
               </button>;
             })}
           </div>
-          <Resultats attribution={attribution} etat={etat} apprendre={apprendre}
-            regler={v => { regler(v); modifier(true); }}/>
+          {!references[role] && <Resultats attribution={attribution} etat={etat} apprendre={apprendre}
+            regler={v => { regler(v); modifier(true); }}/>}
+          <button type="button" className="at-ouvrir" disabled={modifie || !!erreur}
+            onClick={() => atelier(resultat())}><PencilRuler size={15}/>Atelier de compétences</button>
+          {bibliotheque.erreur && <div role="alert">{bibliotheque.erreur}
+            <button onClick={bibliotheque.actualiser}>Relire les compétences</button></div>}
         </div>
-        <Fiche attribution={attribution} choisir={c => { affecter({ ...choix, [role]: c }); modifier(true); }}/>
+        <div className="at-droite">
+          {!!propositions.length && <div className="at-propositions">
+            <strong>Dans ce projet</strong>
+            {propositions.map(({ v, indices }) => <button type="button" key={v.id + v.version}
+              aria-label={propositions.some(p => p.v !== v && p.v.nom === v.nom) ? v.nom + " version " + v.version : v.nom}
+              aria-pressed={retenue === v} onClick={() => {
+                epingler({ ...references, [role]: reference(v) }); affecter({ ...choix, [role]: v.competence }); modifier(true);
+              }}>
+              <span>{v.nom} · v{v.version}</span>
+              {!!indices.length && <small>{indices.slice(0, 2).join(" · ")}</small>}
+              {retenue === v && <Check size={16}/>}
+            </button>)}
+          </div>}
+          <Fiche attribution={attribution} version={retenue} choisir={c => {
+            const suivantes = { ...references }; delete suivantes[role]; epingler(suivantes);
+            affecter({ ...choix, [role]: c }); modifier(true);
+          }}/>
+        </div>
       </div>}
     </div>
     {!suspendu && <footer className="cx-pied rg-pied">
       <button type="button" onClick={retour}>Annuler</button>
       <span title={titre}>Brouillon · {titre}</span>
-      <button type="button" disabled={interdit} onClick={() => appliquer(specialiser(courant, equipe), true)}>
+      <button type="button" disabled={interdit} onClick={() => appliquer(resultat(), true)}>
         <BrainCircuit size={16}/>Choisir les sources</button>
-      <button type="button" disabled={interdit} className="cx-sauver" onClick={() => appliquer(specialiser(courant, equipe), false)}>
+      <button type="button" disabled={interdit} className="cx-sauver" onClick={() => appliquer(resultat(), false)}>
         Utiliser cette équipe<ArrowRight size={16}/></button>
     </footer>}
   </>;

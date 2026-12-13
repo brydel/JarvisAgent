@@ -216,6 +216,21 @@ CREATE INDEX IF NOT EXISTS board_executions_activite ON board_executions (tenant
 CREATE INDEX IF NOT EXISTS board_executions_mission ON board_executions (tenant_id, mission_id);
 CREATE UNIQUE INDEX IF NOT EXISTS board_executions_active ON board_executions (tenant_id, automatisation_id)
     WHERE statut IN ('validation', 'en_cours');
+
+CREATE TABLE IF NOT EXISTS board_competences (
+    tenant_id TEXT NOT NULL REFERENCES organisations(id), espace TEXT NOT NULL, id TEXT NOT NULL,
+    version INTEGER NOT NULL CHECK (typeof(version)='integer' AND version BETWEEN 1 AND 20),
+    fiche TEXT NOT NULL, cree REAL NOT NULL,
+    PRIMARY KEY (tenant_id, espace, id, version)) WITHOUT ROWID;
+-- Les plans peuvent rejouer une ancienne version. Même INSERT OR REPLACE doit préserver la fiche publiée.
+CREATE TRIGGER IF NOT EXISTS board_competences_remplacement BEFORE INSERT ON board_competences
+    WHEN EXISTS (SELECT 1 FROM board_competences WHERE tenant_id=NEW.tenant_id AND espace=NEW.espace
+                 AND id=NEW.id AND version=NEW.version)
+    BEGIN SELECT RAISE(ABORT, 'Version de compétence déjà publiée'); END;
+CREATE TRIGGER IF NOT EXISTS board_competences_modification BEFORE UPDATE ON board_competences
+    BEGIN SELECT RAISE(ABORT, 'Version de compétence immuable'); END;
+CREATE TRIGGER IF NOT EXISTS board_competences_suppression BEFORE DELETE ON board_competences
+    BEGIN SELECT RAISE(ABORT, 'Version de compétence immuable'); END;
 """
 
 _SCHEMA += outbox.SCHEMA_SQLITE

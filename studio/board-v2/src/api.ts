@@ -9,10 +9,14 @@ import { cibleEligible, sourceEligible, testerCritere, versionsAiguillage } from
 import { approbationDemo, fixtureDemo, inspectionDemo } from "./demo/fixture";
 import { creerEquipeDemo, profilsValides } from "./demo/equipe";
 import { AutomatisationsDemo } from "./automatisations/demo";
+import { atelierValide, erreurPublication, versionValide } from "./automatisations/atelier-contrat";
 import { PAR_ROLE, SPECIALITES } from "./automatisations/competences";
-import { champsValides } from "./automatisations/ordonnancement";
+import { champsValides, verifierDemandeMemoire, verifierMemoire } from "./automatisations/ordonnancement";
 import { LIMITE_REGISTRE } from "./automatisations/types";
-import type { DemandeAuto, DemandeMemoire, EtatAutomatisations, EtatRegistre, ResultatMemoire, RoleAuto } from "./automatisations/types";
+import type {
+  DemandeAuto, DemandeMemoire, EtatAtelier, EtatAutomatisations, EtatRegistre, PublicationAtelier,
+  ResultatMemoire, RoleAuto, VersionAtelier,
+} from "./automatisations/types";
 import type { DemandeMission } from "./components/DialogueMission";
 
 const ENTETE = { "Content-Type": "application/json", "X-Jarvis-Studio": "1" } as const;
@@ -125,6 +129,8 @@ export interface Source {
   aiguiller(a: Aiguillage): Promise<{ liens: string[] }>;
   automatisations(signal?: AbortSignal): Promise<EtatAutomatisations>;
   registreCompetences(signal?: AbortSignal): Promise<EtatRegistre>;
+  atelier(signal?: AbortSignal): Promise<EtatAtelier>;
+  publierCompetence(demande: PublicationAtelier): Promise<VersionAtelier>;
   memoireOrchestre(demande: DemandeMemoire, signal?: AbortSignal): Promise<ResultatMemoire>;
   modifierAutomatisation(demande: DemandeAuto): Promise<EtatAutomatisations>;
   modifierLien(id: string, champs: { libelle?: string; style?: StyleLien; supprime?: boolean }, version?: number): Promise<{ version?: number }>;
@@ -226,10 +232,31 @@ export class SourceReelle implements Source {
     if (!registreValide(registre)) throw new ErreurApi("Registre des compétences invalide.", 502);
     return registre;
   }
-  memoireOrchestre(demande: DemandeMemoire, signal?: AbortSignal) {
+  async atelier(signal?: AbortSignal) {
+    const chemin = "/api/v2/automatisations/atelier?espace=" + encodeURIComponent(this.espace);
+    const etat = await json<unknown>(chemin, { signal, cache: "no-store" });
+    signal?.throwIfAborted();
+    if (!atelierValide(etat)) throw new ErreurApi("Bibliothèque de compétences invalide.", 502);
+    return etat;
+  }
+  async publierCompetence(demande: PublicationAtelier) {
+    const erreur = erreurPublication(demande);
+    if (erreur) throw new ErreurApi(erreur, 400);
+    const envoi = structuredClone(demande);
+    const version = await poster<unknown>("/api/v2/automatisations/atelier", { ...envoi, espace: this.espace });
+    if (!versionValide(version, envoi)) throw new ErreurApi("Version partagée invalide.", 502);
+    return version;
+  }
+  async memoireOrchestre(demande: DemandeMemoire, signal?: AbortSignal) {
+    try { verifierDemandeMemoire(demande); }
+    catch (err) { throw new ErreurApi((err as Error).message, 400); }
     return poster<ResultatMemoire>("/api/v2/automatisations/memoire", { ...demande, espace: this.espace }, signal);
   }
-  modifierAutomatisation(demande: DemandeAuto) {
+  async modifierAutomatisation(demande: DemandeAuto) {
+    if (demande.action === "enregistrer" && demande.plan.orchestre?.memoire) {
+      try { verifierMemoire(demande.plan.roles, demande.plan.orchestre.memoire); }
+      catch (err) { throw new ErreurApi((err as Error).message, 400); }
+    }
     return poster<EtatAutomatisations>("/api/v2/automatisations", { ...demande, espace: this.espace });
   }
   modifierLien(id: string, champs: { libelle?: string; style?: StyleLien; supprime?: boolean }, version?: number) {
@@ -323,6 +350,13 @@ export class SourceDemo implements Source {
   async registreCompetences(signal?: AbortSignal) {
     signal?.throwIfAborted();
     return this.automates.registre();
+  }
+  async atelier(signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    return this.automates.atelier();
+  }
+  async publierCompetence(demande: PublicationAtelier) {
+    return this.automates.publierCompetence(demande);
   }
   memoireOrchestre(demande: DemandeMemoire, signal?: AbortSignal) {
     return this.automates.memoire.chercher(demande, signal);

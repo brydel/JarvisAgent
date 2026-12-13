@@ -1,13 +1,14 @@
 import { ErreurApi } from "../api";
 import { sourceEligible } from "../relations/aiguillage";
 import type { EtatBoard, ObjetBoard } from "../types";
-import { COMPETENCES, PAR_ROLE } from "./competences";
-import { champsValides, verifierMemoire } from "./ordonnancement";
-import type { Competence, DemandeMemoire, Memoire, PassageMemoire, ResultatMemoire, RoleAuto } from "./types";
+import { expurgerSecrets } from "./atelier-contrat";
+import { COMPETENCES } from "./competences";
+import { verifierDemandeMemoire } from "./ordonnancement";
+import type { Competence, DemandeMemoire, Memoire, MemoireRole, PassageMemoire, ResultatMemoire, RoleAuto, VersionAtelier } from "./types";
 
 const NOTES_MAX = 160, FRAGMENTS_MAX = 320;
 type Passage = Omit<PassageMemoire, "empreinte" | "raisons">;
-export type PassagesParRole = Partial<Record<RoleAuto, Passage[]>>;
+export type ContexteParRole = Partial<Record<RoleAuto, { passages: Passage[]; version?: VersionAtelier }>>;
 
 // Extraits fictifs de la démo. Seuls les fichiers encore présents dans ce projet les rendent accessibles.
 const FICHIERS = new Map<string, [string, string, string][]>([
@@ -40,11 +41,7 @@ export function extraitVague(texte: string, max: number) {
 
 /** Les passages locaux sont destinés à la lecture, jamais au transport d’identifiants. */
 function propre(texte: string, limite: number, lignes = false) {
-  const expurge = texte.trim()
-    .replace(/\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}|\b(?:sk|pk|rk|whsec)_(?:live|test)_[A-Za-z0-9]{8,}/g, "[expurgé]")
-    .replace(/\b(?:github_pat_|gh[pousr]_)[\w-]{20,}|\bAKIA[0-9A-Z]{16}\b|\bxox[abprs]-[\w-]{10,}/g, "[expurgé]")
-    .replace(/\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}|\b\d{6,}:[\w-]{30,}/g, "[expurgé]")
-    .replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:)[^\s@/]+@/gi, "$1[expurgé]@");
+  const expurge = expurgerSecrets(texte.trim());
   return extraitVague((lignes ? expurge : expurge.replace(/\s+/g, " ")).replace(/(?![ \t\n])[\p{C}\p{Z}]/gu, ""), limite);
 }
 
@@ -86,12 +83,13 @@ function termes(texte: string): string[] {
   return [...new Set(mots.map(m => m.length >= 5 ? m.replace(/[sx]$/, "") : m))];
 }
 
-function classement(d: DemandeMemoire, o: ObjetBoard) {
+function classement(d: DemandeMemoire, o: ObjetBoard, version?: VersionAtelier) {
+  const vocabulaire = (MOTS[d.competence] ?? COMPETENCES[d.competence].mots) + " " + (version?.mots ?? "");
   const criteres = [
     { raison: "Recherche", termes: termes(d.recherche), poids: 16 },
     { raison: "Objectif", termes: termes(d.nom), poids: 5 },
     { raison: "Consigne", termes: termes(d.consigne), poids: 4 },
-    { raison: "Compétence", termes: termes(MOTS[d.competence] ?? COMPETENCES[d.competence].mots), poids: 3 },
+    { raison: "Compétence", termes: termes(vocabulaire), poids: 3 },
     { raison: "Carte source", termes: termes((o.mission?.objectif || (o.meta.titre ?? "") + " " + o.contenu).slice(0, 500)).slice(0, 32), poids: 2 },
     { raison: "Rôle", termes: termes(SPECIALITES[d.role]), poids: 1 },
   ];
@@ -107,19 +105,19 @@ function classement(d: DemandeMemoire, o: ObjetBoard) {
   };
 }
 
-function verifier(d: DemandeMemoire) {
-  const texte = (s: string, max: number) => typeof s === "string" && Array.from(s).length <= max && !/(?! )[\p{C}\p{Z}]/u.test(s);
-  if (!champsValides(d, ["source_id", "role", "competence", "preuves", "nom", "consigne", "recherche"]) ||
-    typeof d.role !== "string" || !Object.hasOwn(PAR_ROLE, d.role) || !texte(d.nom, 160) ||
-    !texte(d.consigne, 360) || !texte(d.recherche, 120)) throw new ErreurApi("Recherche documentaire invalide.", 400);
-  try { verifierMemoire([d.role], { [d.role]: { competence: d.competence, preuves: d.preuves } }); }
-  catch (err) { throw new ErreurApi((err as Error).message, 400); }
-}
-
 /** Chaque projet possède son propre index. Les empreintes ne sont calculées que pour les passages proposés. */
 export class MemoireDemo {
   private empreintes = new Map<string, { carte: string; signature: string; empreinte: string }>();
-  constructor(private board: EtatBoard) {}
+  constructor(private board: EtatBoard, private versions: readonly VersionAtelier[]) {}
+
+  private specialisation(role: RoleAuto, choix: MemoireRole) {
+    const ref = choix.atelier;
+    if (!ref) return;
+    const version = this.versions.find(v => v.id === ref.id && v.version === ref.version);
+    if (!version || version.role !== role || version.competence !== choix.competence)
+      throw new ErreurApi("Cette version de la compétence n’est pas disponible pour ce rôle.", 409);
+    return version;
+  }
 
   private signature(p: Passage, o: ObjetBoard) {
     // Le texte entier engage la preuve, y compris après la coupure de l’extrait. La position n’en fait pas partie.
@@ -139,9 +137,11 @@ export class MemoireDemo {
 
   async chercher(d: DemandeMemoire, signal?: AbortSignal): Promise<ResultatMemoire> {
     signal?.throwIfAborted();
-    verifier(d);
+    try { verifierDemandeMemoire(d); }
+    catch (err) { throw new ErreurApi((err as Error).message, 400); }
     const o = this.board.objets.find(c => c.id === d.source_id);
     if (!o || !sourceEligible(o)) throw new ErreurApi("Carte source introuvable.", 404);
+    const version = this.specialisation(d.role, d);
     const demandes = new Set(d.preuves.map(p => this.empreintes.get(p.id)?.carte));
     const cartes = new Map<string, ObjetBoard>();
     const index = new Map<string, Passage>();
@@ -161,7 +161,7 @@ export class MemoireDemo {
         if (demandes.has(carte.id)) directs.set(p.id, p);
       }
     }
-    const noter = classement(d, o);
+    const noter = classement(d, o, version);
     const selection: PassageMemoire[] = [];
     const choisir = (p: Passage, raisons: string[]) => this.empreinte(p, cartes.get(p.carte_id)!, signal)
       .then(empreinte => ({ ...p, raisons, empreinte }));
@@ -192,12 +192,14 @@ export class MemoireDemo {
   }
 
   /** Relire les passages choisis avant chaque validation, même si aucune nouvelle recherche n’a eu lieu. */
-  resoudre(sourceId: string, memoire?: Memoire): PassagesParRole {
-    const resultat: PassagesParRole = {};
-    if (!memoire || !Object.values(memoire).some(m => m.preuves.length)) return resultat;
-    const cartes = new Map(this.board.objets.map(o => [o.id, o]));
+  resoudre(sourceId: string, memoire?: Memoire): ContexteParRole {
+    const resultat: ContexteParRole = {};
+    if (!memoire) return resultat;
+    const cartes = new Map(Object.values(memoire).some(m => m.preuves.length) ? this.board.objets.map(o => [o.id, o]) : []);
     for (const role of Object.keys(memoire) as RoleAuto[]) {
-      resultat[role] = memoire[role]!.preuves.map(preuve => {
+      const choix = memoire[role]!;
+      const version = this.specialisation(role, choix);
+      const extraits = choix.preuves.map(preuve => {
         const cache = this.empreintes.get(preuve.id);
         const carte = cache && cartes.get(cache.carte);
         const p = carte && carte.id !== sourceId && passages(carte).find(p => p.id === preuve.id);
@@ -205,6 +207,7 @@ export class MemoireDemo {
           throw new ErreurApi("Un passage de la mémoire a changé ou a été supprimé. Revoyez la sélection.", 409);
         return p;
       });
+      resultat[role] = { passages: extraits, version };
     }
     return resultat;
   }

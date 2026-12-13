@@ -1,7 +1,7 @@
 // Cartes intelligentes : chaque type de carte déclare ici ses actions contextuelles. Elles apparaissent dans la barre
 // flottante au-dessus de la sélection et dans le menu contextuel, et restent trouvables dans la palette.
 // Aucune de ces actions ne lance un agent ni un effet externe sans que le libellé le dise.
-import { GitFork, BookOpen, BrainCircuit, FileCheck2, FileWarning, ImageDown, LibraryBig, Link2, ListTodo, Minimize2, PanelRight, ScanSearch, Sparkles, Spline, ThumbsUp, Trash2, Waypoints, Workflow } from "lucide-react";
+import { GitFork, BookOpen, BrainCircuit, FileCheck2, FileWarning, ImageDown, LibraryBig, Link2, ListTodo, Minimize2, PanelRight, PencilRuler, ScanSearch, Sparkles, Spline, ThumbsUp, Trash2, Waypoints, Workflow } from "lucide-react";
 import { cartesProches, estLivrable } from "../../cartes/etat";
 import { COULEURS, type NomCouleur } from "../../etat/ui";
 import { TAILLES } from "../../nodes/contexte";
@@ -128,6 +128,8 @@ export const MENU_AUTOMATISATIONS = [
     motsCles: "contexte retrouver cartes sources projet agents" },
   { mode: "registre", libelle: "Registre de compétences", icone: LibraryBig,
     motsCles: "skills spécialités agents équipe recommandation" },
+  { mode: "atelier", libelle: "Atelier de compétences", icone: PencilRuler,
+    motsCles: "créer une compétence spécialisation fiche consigne tester partager versions" },
 ] as const;
 
 const automatisations = MENU_AUTOMATISATIONS.map(({ mode, ...commande }): Commande<ContexteBoard> => ({

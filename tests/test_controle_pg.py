@@ -19,6 +19,9 @@ import unittest
 from pathlib import Path
 
 import test_jarvis  # noqa: F401 — environnement isolé
+import test_atelier
+import test_atelier_api
+import test_orchestre_atelier
 import test_automatisations_memoire
 import test_board_fondations
 import test_board_intelligence
@@ -122,6 +125,7 @@ _rejouer(test_memoire_orchestre.MemoireOrchestreTest, test_memoire_orchestre.Api
          test_automatisations_memoire.MemoireTest)
 _rejouer(test_mesures_competences.MesuresTest, test_registre_competences.RegistreCompetencesTest,
          test_registre_competences.ApiRegistreTest)
+_rejouer(test_atelier.AtelierTest, test_atelier_api.ApiAtelierTest, test_orchestre_atelier.OrchestreAtelierTest)
 # effets des relations (blocage, boucles, alimentation, citations) et file de relecture, sur PostgreSQL réel
 _rejouer(test_board_intelligence.BlocageTest, test_board_intelligence.CycleTest, test_board_intelligence.AlimentationTest,
          test_board_intelligence.InspireTest, test_board_intelligence.RelectureTest, test_board_intelligence.ApiIntelligenceTest)
