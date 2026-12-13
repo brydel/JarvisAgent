@@ -1,8 +1,7 @@
 """Automatisations du Board. Une règle par source, une seule exécution ouverte par règle.
 
-Les événements préparent une validation et ne créent jamais de mission. Chaque feu vert
-porte sur la version d'une étape précise. Les transactions de création et de clôture de
-mission font aussi avancer l'exécution, sans minuteur, processus ni file supplémentaire.
+Les déclencheurs préparent toujours une validation. Un accord peut couvrir la seule vague
+affichée ou les vagues d'un parcours figé. La file locale assure les reprises de ce dernier.
 """
 from __future__ import annotations
 
@@ -12,11 +11,12 @@ import time
 from contextlib import closing
 
 from . import automatisation_etapes as etapes
-from . import board, board_relations, missions, specifications
+from . import board, board_relations, missions, orchestre, outbox, specifications
 from .missions import MissionError
 
 CHAMPS_PLAN = ("source_id", "nom", "declencheur", "mode", "conditions", "roles", "active")
 CHAMPS_ACTION = {"enregistrer": {"plan"}, "preparer": {"id", "operation_id"},
+                 "approuver_vague": {"id", "continu"}, "suspendre_suite": {"id"},
                  "approuver": {"id"}, "refuser": {"id"}}
 OUVERTES = "statut IN ('validation', 'en_cours')"
 LIMITE_PLANS = 64
@@ -33,7 +33,7 @@ def _identifiant(valeur, prefixe: str) -> None:
 
 
 def _valider(plan: dict) -> dict:
-    if not isinstance(plan, dict) or set(plan) != set(CHAMPS_PLAN):
+    if not isinstance(plan, dict) or set(plan) - {"orchestre"} != set(CHAMPS_PLAN):
         raise MissionError("board", "Paramètres de l’automatisation invalides.")
     _identifiant(plan["source_id"], "BO")
     nom = plan["nom"]
@@ -53,11 +53,14 @@ def _valider(plan: dict) -> dict:
         raise MissionError("board", "Conditions inconnues ou répétées.")
     if plan["mode"] == "toutes" and len({"p1", "p2", "p3"}.intersection(conditions)) > 1:
         raise MissionError("board", "Une carte ne peut pas avoir simultanément plusieurs priorités.")
+    if "orchestre" in plan:
+        orchestre.calculer(roles, plan["orchestre"])
     return {**plan, "nom": nom.strip()}
 
 
 def _plan(a) -> dict:
     return {**{k: a[k] for k in CHAMPS_PLAN}, "active": bool(a["active"]),
+            **({"orchestre": json.loads(a["orchestre"])} if a["orchestre"] else {}),
             "conditions": json.loads(a["conditions"]), "roles": json.loads(a["roles"])}
 
 
@@ -128,18 +131,19 @@ def _enregistrer(c, tenant, espace, plan, version, par, now):
         if n >= LIMITE_PLANS:
             raise MissionError("board", f"Suspendez une automatisation pour rester sous la limite de {LIMITE_PLANS} actives.")
     valeurs = (plan["nom"], plan["declencheur"], plan["mode"], json.dumps(plan["conditions"]),
-               json.dumps(plan["roles"]), int(plan["active"]), now)
+               json.dumps(plan["roles"]), json.dumps(plan["orchestre"]) if "orchestre" in plan else "",
+               int(plan["active"]), now)
     if a:
         aid = a["id"]
         if _occupee(c, tenant, aid):
             raise MissionError("conflit", "Terminez ou refusez l’exécution avant de modifier cette automatisation.")
         c.execute("UPDATE board_automatisations SET nom=?, declencheur=?, mode=?, conditions=?, roles=?, "
-                  "active=?, maj=?, version=version+1 WHERE tenant_id=? AND espace=? AND id=?",
+                  "orchestre=?, active=?, maj=?, version=version+1 WHERE tenant_id=? AND espace=? AND id=?",
                   (*valeurs, tenant, espace, aid))
     else:
         aid = missions._id("AU")
         c.execute("INSERT INTO board_automatisations (id,tenant_id,espace,source_id,nom,declencheur,mode,conditions,"
-                  "roles,active,maj,version,cree) VALUES (?,?,?,?,?,?,?,?,?,?,?,1,?)",
+                  "roles,orchestre,active,maj,version,cree) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1,?)",
                   (aid, tenant, espace, o["id"], *valeurs, now))
     _signaler(c, tenant, espace, aid, "enregistree" if plan["active"] else "suspendue", now, par=par)
 
@@ -160,28 +164,45 @@ def _preparer(c, a, o, cle, now, *, par="moteur", version=None):
     statut = "validation" if _satisfait(c, plan, o) else "ignoree"
     eid = missions._id("EX")
     instantane = {"plan": plan, "version": a["version"], "empreinte": _empreinte(o)}
+    if "orchestre" in plan:
+        instantane["calcul"] = orchestre.calculer(plan["roles"], plan["orchestre"])
+        instantane["continu"] = False
     c.execute("INSERT INTO board_executions (id,tenant_id,espace,automatisation_id,cle,statut,etape,version,"
               "instantane,missions,cree,maj) VALUES (?,?,?,?,?,?,0,1,?,'[]',?,?)",
               (eid, tenant, a["espace"], aid, cle, statut, json.dumps(instantane), now, now))
     _signaler(c, tenant, a["espace"], aid, statut, now, execution=eid, etape=0, par=par)
 
 
-def _avancer(c, e, statut, now, *, par="moteur", mission=None, suivante=False):
+def _avancer(c, e, statut, now, *, par="moteur", mission=None, suivante=False, instantane=None):
     ids = json.loads(e["missions"])
     if mission:
         ids.append(mission)
     etape = e["etape"] + int(suivante)
-    n = c.execute("UPDATE board_executions SET statut=?,etape=?,version=version+1,missions=?,mission_id=?,maj=? "
+    if instantane is None:
+        instantane = json.loads(e["instantane"])
+    if statut not in ("en_cours", "validation") and "calcul" in instantane:
+        instantane["continu"] = False
+    courante = (mission or e["mission_id"]) if statut == "en_cours" else None
+    n = c.execute("UPDATE board_executions SET statut=?,etape=?,version=version+1,missions=?,mission_id=?,maj=?,instantane=? "
                   "WHERE tenant_id=? AND espace=? AND id=? AND version=?",
-                  (statut, etape, json.dumps(ids), mission, now, e["tenant_id"], e["espace"], e["id"], e["version"]))
+                  (statut, etape, json.dumps(ids), courante, now, json.dumps(instantane),
+                   e["tenant_id"], e["espace"], e["id"], e["version"]))
     if n.rowcount != 1:
         raise MissionError("conflit", "L’exécution a changé. Actualisez la vue.")
-    _signaler(c, e["tenant_id"], e["espace"], e["automatisation_id"], statut, now,
+    signal = "suite_prevue" if statut == "validation" and instantane.get("continu") else statut
+    _signaler(c, e["tenant_id"], e["espace"], e["automatisation_id"], signal, now,
               execution=e["id"], etape=etape, par=par)
+    if signal == "suite_prevue":
+        version = e["version"] + 1
+        outbox.enregistrer(c, e["tenant_id"], "board.orchestre",
+                           {"espace": e["espace"], "id": e["id"], "version": version},
+                           cle=f"orchestre:{e['id']}:{version}", now=now)
 
 
 def _arguments(e, instantane) -> dict:
     plan = instantane["plan"]
+    if "calcul" in instantane:
+        return dict(plan=plan, calcul=instantane["calcul"], etape=e["etape"], missions_ids=json.loads(e["missions"]))
     return dict(nom=plan["nom"], roles=plan["roles"], etape=e["etape"], missions_ids=json.loads(e["missions"]))
 
 
@@ -215,7 +236,7 @@ def _action(c, tenant, espace, d, par, now):
     if not ligne:
         raise MissionError("inconnue", "Automatisation ou exécution absente de ce projet.")
     # Même ordre de verrouillage que lors d'un événement de carte. La décision relit la version sous verrou.
-    if action != "refuser":
+    if action not in ("refuser", "suspendre_suite"):
         o = _source(c, tenant, espace, ligne["source_id"])
     if action == "preparer":
         a = c.execute("SELECT * FROM board_automatisations WHERE tenant_id=? AND espace=? AND id=?" + _verrou(),
@@ -224,31 +245,101 @@ def _action(c, tenant, espace, d, par, now):
         return
     e = c.execute("SELECT * FROM board_executions WHERE tenant_id=? AND espace=? AND id=?" + _verrou(),
                   params).fetchone()
-    if e["version"] != version or e["statut"] != "validation":
+    if e["version"] != version:
+        raise MissionError("conflit", "Cette étape a déjà été traitée. Actualisez la vue.")
+    instantane = json.loads(e["instantane"])
+    if action == "suspendre_suite":
+        if e["statut"] not in ("en_cours", "validation") or not instantane.get("continu"):
+            raise MissionError("conflit", "Aucun enchaînement autorisé à suspendre.")
+        instantane["continu"] = False
+        _avancer(c, e, e["statut"], now, par=par, instantane=instantane)
+        return
+    if e["statut"] != "validation":
         raise MissionError("conflit", "Cette étape a déjà été traitée. Actualisez la vue.")
     if action == "refuser":
         _avancer(c, e, "refusee", now, par=par)
         return
-    instantane = json.loads(e["instantane"])
     _verifier_etape(c, o, instantane)
-    mid = etapes.lancer(c, tenant, espace, o, execution_id=ident, now=now, **_arguments(e, instantane))
-    _avancer(c, e, "en_cours", now, par=par, mission=mid)
+    if "calcul" in instantane:
+        if action == "poursuivre":  # réservé à la remise locale, absent de CHAMPS_ACTION
+            if not instantane.get("continu") or not e["etape"]:
+                raise MissionError("conflit", "La suite n’est plus autorisée.")
+        elif action == "approuver_vague" and type(d["continu"]) is bool:
+            if d["continu"] and (e["etape"] or instantane["plan"]["orchestre"]["autonomie"] != "parcours"):
+                raise MissionError("board", "Autorisez le parcours complet uniquement à la première vague.")
+            instantane["continu"] = d["continu"]
+        else:
+            raise MissionError("board", "La validation explicite de la vague est nécessaire.")
+        moteur = orchestre
+    elif action == "approuver":
+        moteur = etapes
+    else:
+        raise MissionError("board", "Cette action exige un parcours orchestré.")
+    mid = moteur.lancer(c, tenant, espace, o, execution_id=ident, now=now, **_arguments(e, instantane))
+    _avancer(c, e, "en_cours", now, par=par, mission=mid, instantane=instantane)
 
 
-def _publique(c, e, sources):
+def poursuivre(tenant_id: str, donnees: dict) -> dict:
+    """Reprise de la file locale. Un rejeu obsolète ne peut ni lancer ni suspendre une autre vague."""
+    espace = donnees["espace"]
+    try:
+        with missions.transaction(tenant_id) as c:
+            _action(c, tenant_id, espace, {**donnees, "action": "poursuivre"}, "orchestre", time.time())
+        return {"lancee": True}
+    except MissionError as exc:
+        # Une erreur métier rend la main au décideur. L'éventuelle écriture partielle a déjà été annulée.
+        with missions.transaction(tenant_id) as c:
+            e = c.execute("SELECT * FROM board_executions WHERE tenant_id=? AND espace=? AND id=? "
+                          "AND version=? AND statut='validation'" + _verrou(),
+                          (tenant_id, espace, donnees["id"], donnees["version"])).fetchone()
+            if e:
+                instantane = json.loads(e["instantane"])
+                if instantane.get("continu"):
+                    instantane["continu"] = False
+                    _avancer(c, e, "validation", time.time(), par="orchestre", instantane=instantane)
+        return {"ignore": exc.code}
+
+
+def _progression(c, tenant, lignes):
+    """Une lecture groupée pour les compteurs des vagues déjà parties, y compris les nouvelles tentatives."""
+    ids = [mid for e in lignes if "calcul" in json.loads(e["instantane"]) for mid in json.loads(e["missions"])]
+    if not ids:
+        return {}
+    marques = ",".join("?" * len(ids))
+    index = {}
+    for t in c.execute("SELECT t.mission_id, t.statut, t.essais, t.travail FROM taches t JOIN missions m "
+                       "ON m.tenant_id=t.tenant_id AND m.id=t.mission_id WHERE m.source='board-automatisation' "
+                       "AND t.tenant_id=? AND t.parent_id IS NULL AND t.type='analyse_document' "
+                       f"AND t.mission_id IN ({marques})", (tenant, *ids)):
+        role = json.loads(t["travail"]).get("role_documentaire")
+        if role in specifications.ROLES_EQUIPE:
+            index.setdefault(t["mission_id"], {})[role] = (t["statut"], t["essais"])
+    return index
+
+
+def _publique(c, e, sources, index):
     instantane = json.loads(e["instantane"])
     motif = {"ignoree": "Les conditions ne sont pas réunies.", "echec": "La mission a échoué.",
              "annulee": "La source a été supprimée ou la mission annulée."}.get(e["statut"], "")
-    document = ""
+    document, documents = "", {}
     if e["statut"] == "validation":
         o = sources.get(instantane["plan"]["source_id"])
         try:
             _verifier_etape(c, o, instantane)
-            document = etapes.apercu(c, e["tenant_id"], e["espace"], o, **_arguments(e, instantane))
+            if "calcul" in instantane:
+                documents = orchestre.documents(c, e["tenant_id"], e["espace"], o, **_arguments(e, instantane))
+            else:
+                document = etapes.apercu(c, e["tenant_id"], e["espace"], o, **_arguments(e, instantane))
         except MissionError as exc:
             motif = str(exc)
-    return {**{k: e[k] for k in ("id", "automatisation_id", "statut", "etape", "version", "cree", "maj")},
-            "missions": json.loads(e["missions"]), "plan": instantane["plan"], "motif": motif, "document": document}
+    sortie = {**{k: e[k] for k in ("id", "automatisation_id", "statut", "etape", "version", "cree", "maj")},
+              "missions": json.loads(e["missions"]), "plan": instantane["plan"], "motif": motif, "document": document}
+    if "calcul" in instantane:
+        suivi = {role: info for mid in sortie["missions"] for role, info in index.get(mid, {}).items()}
+        sortie["orchestration"] = {**instantane["calcul"], "documents": documents, "continu": instantane["continu"],
+                                   "consommes": sum(info[1] for info in suivi.values()),
+                                   "etats": {role: info[0] for role, info in suivi.items()}}
+    return sortie
 
 
 def lire(tenant_id: str, espace: str) -> dict:
@@ -270,9 +361,10 @@ def lire(tenant_id: str, espace: str) -> dict:
             marques = ",".join("?" * len(ids))
             sources = {o["id"]: o for o in c.execute("SELECT * FROM board_objets WHERE tenant_id=? AND espace=? "
                                                       f"AND id IN ({marques})", (*p, *ids))}
+        index = _progression(c, tenant_id, lignes)
         return {"automatisations": [{**_plan(a), "id": a["id"], "version": a["version"], "maj": a["maj"]}
                                     for a in plans],
-                "executions": [_publique(c, e, sources) for e in lignes]}
+                "executions": [_publique(c, e, sources, index) for e in lignes]}
 
 
 def ecrire(tenant_id: str, demande: dict, *, par: str = "studio", now: float | None = None) -> dict:
@@ -312,7 +404,9 @@ def mission_finie(c, tenant: str, mid: str, final: str, now: float) -> None:
     e = c.execute("SELECT * FROM board_executions WHERE tenant_id=? AND mission_id=? AND statut='en_cours'"
                   + _verrou(), (tenant, mid)).fetchone()
     if e:
-        reste = len(json.loads(e["instantane"])["plan"]["roles"]) > e["etape"] + 1
+        instantane = json.loads(e["instantane"])
+        etapes_plan = instantane["calcul"]["vagues"] if "calcul" in instantane else instantane["plan"]["roles"]
+        reste = len(etapes_plan) > e["etape"] + 1
         if final == missions.SUCCEEDED:
             _avancer(c, e, "validation" if reste else "terminee", now, suivante=reste)
         else:

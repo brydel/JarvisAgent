@@ -16,7 +16,7 @@ def _extrait(texte: str, limite: int = EXTRAIT_MAX) -> str:
     return texte if len(texte) <= limite else texte[:limite - 4] + " […]"
 
 
-def _source(c, tenant_id: str, espace: str, source) -> str:
+def _source(c, tenant_id: str, espace: str, source, *, extrait=_extrait) -> str:
     if source["tenant_id"] != tenant_id or source["espace"] != espace or source["supprime"]:
         raise MissionError("inconnue", "Carte source introuvable dans ce projet.")
     if source["type"] not in ("note", "texte", "lien", "tache", "mission"):
@@ -26,12 +26,12 @@ def _source(c, tenant_id: str, espace: str, source) -> str:
                       (tenant_id, source["mission_id"])).fetchone()
         if not m:
             raise MissionError("inconnue", "La mission de la carte source est introuvable.")
-        return _extrait(m["objectif"])
+        return extrait(m["objectif"])
     meta = source["meta"] if isinstance(source["meta"], dict) else json.loads(source["meta"] or "{}")
     titre = meta.get("titre") if isinstance(meta, dict) else None
-    texte = [_extrait(titre, 160)] if isinstance(titre, str) and titre.strip() else []
+    texte = [extrait(titre, 160)] if isinstance(titre, str) and titre.strip() else []
     if source["contenu"]:
-        texte.append(_extrait(source["contenu"]))
+        texte.append(extrait(source["contenu"]))
     return "\n".join(texte)
 
 
@@ -70,14 +70,26 @@ def lancer(c, tenant_id: str, espace: str, source, *, nom: str, roles: list[str]
            missions_ids: list[str], now: float) -> str:
     """L'appelant tient le verrou de l'exécution et de sa source et a reçu la validation humaine de cette étape."""
     document = apercu(c, tenant_id, espace, source, nom=nom, roles=roles, etape=etape, missions_ids=missions_ids)
+    role = roles[etape]
+    return lancer_documents(c, tenant_id, espace, source, objectif=f"{nom} · {specifications.ROLES_EQUIPE[role]}",
+                            documents={role: document}, etape=etape, execution_id=execution_id, now=now)
+
+
+def lancer_documents(c, tenant_id: str, espace: str, source, *, objectif: str, documents: dict[str, str],
+                     etape: int, execution_id: str, now: float, essais: dict[str, int] | None = None) -> str:
+    """Une mission par étape ou vague. Les rôles sont soumis ensemble au plafond du poste."""
     if source["verrouille"]:
         raise MissionError("verrouille", "Déverrouillez la carte source avant de démarrer l’étape.")
     if missions._reglages(c, tenant_id)["arret_urgence"]:
         raise MissionError("bloquee", "L’arrêt d’urgence empêche de lancer l’étape.")
     board_relations.verifier_lancement(c, tenant_id, source["id"])
-    role = roles[etape]
-    specs = board._analyses_documentaires({"equipe": [role]}, document, "auto")
-    objectif = f"{nom} · {specifications.ROLES_EQUIPE[role]}"
+    specs = board._analyses_documentaires({"equipe": list(documents)}, "", "auto")
+    for i, spec in enumerate(specs):
+        role = spec["travail"]["role_documentaire"]
+        spec["travail"]["document"] = documents[role]
+        if essais is not None:
+            spec["essais_max"] = essais[role]
+        specs[i] = missions._valider_spec(spec)
     mission = missions._creer_mission(c, tenant_id, objectif, specs, source="board-automatisation",
                                       demandeur="jarvis:automatisation", cle_idempotence=None, now=now)
     largeur, hauteur = missions.TAILLES_BOARD["mission"]

@@ -202,7 +202,7 @@ CREATE TABLE IF NOT EXISTS board_automatisations (
     id TEXT PRIMARY KEY NOT NULL, tenant_id TEXT NOT NULL REFERENCES organisations(id), espace TEXT NOT NULL,
     source_id TEXT NOT NULL, nom TEXT NOT NULL, declencheur TEXT NOT NULL, mode TEXT NOT NULL,
     conditions TEXT NOT NULL, roles TEXT NOT NULL, active INTEGER NOT NULL, version INTEGER NOT NULL,
-    cree REAL NOT NULL, maj REAL NOT NULL,
+    cree REAL NOT NULL, maj REAL NOT NULL, orchestre TEXT NOT NULL DEFAULT '',
     UNIQUE (tenant_id, espace, source_id), UNIQUE (tenant_id, espace, id));
 CREATE INDEX IF NOT EXISTS board_automatisations_activite ON board_automatisations (tenant_id, espace, maj);
 CREATE TABLE IF NOT EXISTS board_executions (
@@ -248,8 +248,9 @@ COLONNES_AJOUTEES = {
 # « Fondations du Board » : ajouts COMPATIBLES avec le code plus ancien (colonnes facultatives, index). Ils ne
 # changent pas SCHEMA_VERSION : une version antérieure de Jarvis continue d'ouvrir la même base (retour arrière
 # possible). Suivis à part dans meta.schema_ajouts.
-AJOUTS_VERSION = 2
+AJOUTS_VERSION = 3
 COLONNES_AJOUTS = {
+    "board_automatisations": (("orchestre", "TEXT NOT NULL DEFAULT ''"),),  # vide : conserver le parcours initial
     "board_objets": (("travail_ref", "TEXT"),),  # référence d'une carte de travail du chef (ex-recherche meta LIKE)
     "board_liens": (("version", "INTEGER NOT NULL DEFAULT 1"), ("regle", "TEXT NOT NULL DEFAULT ''")),
     "evenements": (("espace", "TEXT"),),  # Board concerné : filtre du flux côté serveur (NULL = pas lié à un Board)
