@@ -1078,6 +1078,21 @@ def _verifier_espace_libre(c, tenant_id: str, espace: str) -> None:
         raise MissionError("conflit", "Un projet porte déjà ce nom. Ouvrez-le ou choisissez un autre nom.")
 
 
+def _inserer_objet(c, tenant_id: str, espace: str, type_: str, contenu: str, *, auteur: str, x: float, y: float,
+                   largeur: float, hauteur: float, priorite: str, meta_txt: str, now: float,
+                   asset_id: str | None = None, mission_id: str | None = None, ref: str | None = None) -> str:
+    """Insère une carte déjà validée et son événement dans la transaction métier de l'appelant."""
+    oid = _id("BO")
+    z = (c.execute("SELECT COALESCE(MAX(z), 0) AS z FROM board_objets WHERE tenant_id=? AND espace=?",
+                   (tenant_id, espace)).fetchone()["z"] or 0) + 1
+    c.execute("INSERT INTO board_objets (id, tenant_id, espace, type, contenu, x, y, auteur, cree, largeur, hauteur, "
+              "z, priorite, meta, asset_id, mission_id, maj, travail_ref) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              (oid, tenant_id, espace, type_, contenu, x, y, auteur, now, max(0.0, float(largeur)),
+               max(0.0, float(hauteur)), z, priorite, meta_txt, asset_id, mission_id, now, ref))
+    _evenement(c, tenant_id, "board_objet", now=now, objet_id=oid, type=type_, espace=espace, version=1)
+    return oid
+
+
 def board_ajouter(tenant_id: str, espace: str, type_: str, contenu: str, *, auteur: str, x: float = 0, y: float = 0,
                   largeur: float = 0, hauteur: float = 0, priorite: str = "", meta: dict | None = None,
                   asset_id: str | None = None, mission_id: str | None = None, analyser: bool | None = None,
@@ -1103,7 +1118,6 @@ def board_ajouter(tenant_id: str, espace: str, type_: str, contenu: str, *, aute
     valider_meta_tableau(type_, meta)
     now = now or time.time()
     ref = reference_travail(meta)
-    oid = _id("BO")
     with transaction(tenant_id) as c:
         reglages = _reglages(c, tenant_id)
         if nouvel_espace:
@@ -1114,13 +1128,9 @@ def board_ajouter(tenant_id: str, espace: str, type_: str, contenu: str, *, aute
         if mission_id and not c.execute("SELECT 1 FROM missions WHERE id=? AND tenant_id=?",
                                         (mission_id, tenant_id)).fetchone():
             raise MissionError("inconnue", f"mission inconnue : {mission_id}")
-        z = (c.execute("SELECT COALESCE(MAX(z), 0) AS z FROM board_objets WHERE tenant_id=? AND espace=?",
-                       (tenant_id, espace)).fetchone()["z"] or 0) + 1
-        c.execute("INSERT INTO board_objets (id, tenant_id, espace, type, contenu, x, y, auteur, cree, largeur, hauteur, "
-                  "z, priorite, meta, asset_id, mission_id, maj, travail_ref) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                  (oid, tenant_id, espace, type_, contenu, x, y, auteur, now, max(0.0, float(largeur)),
-                   max(0.0, float(hauteur)), z, priorite, meta_txt, asset_id, mission_id, now, ref))
-        _evenement(c, tenant_id, "board_objet", now=now, objet_id=oid, type=type_, espace=espace, version=1)
+        oid = _inserer_objet(c, tenant_id, espace, type_, contenu, auteur=auteur, x=x, y=y, largeur=largeur,
+                              hauteur=hauteur, priorite=priorite, meta_txt=meta_txt, asset_id=asset_id,
+                              mission_id=mission_id, ref=ref, now=now)
         auto = type_ in ANALYSABLES if analyser is None else analyser and type_ in ANALYSABLES
         declenche = bool(reglages["board_auto_analyse"]) and auto and not mission_id
         contexte = bool(reglages["board_auto_analyse"]) and contextualiser and type_ in CONTEXTUALISABLES and not mission_id

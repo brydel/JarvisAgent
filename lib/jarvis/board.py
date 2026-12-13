@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -28,7 +29,7 @@ import time
 import unicodedata
 from pathlib import Path
 
-from . import board_relations, board_relectures, board_tableau, config
+from . import board_relations, board_relectures, board_tableau, config, missions, outbox
 from .missions import (MissionError, PRIORITES, TENANT_LOCAL, _connecter, _curseur, _evenement, _id,
                        board_ajouter, reference_travail, transaction)
 
@@ -314,7 +315,6 @@ def mettre_a_jour(tenant_id: str, objet_id: str, champs: dict, *, version: int |
                             and not ancienne.get("brief_initial")
                             and propres["contenu"].strip() not in ("", "Nouvelle note"))
     if a_contextualiser:  # première vraie écriture d'une note créée vide : le chef la lit
-        from . import missions
         try:
             missions.lancer_contextualisation(tenant_id, objet_id, auteur=par, now=now)
         except MissionError as exc:  # carte bloquée par une dépendance : le texte est enregistré, l'analyse attend
@@ -405,6 +405,93 @@ def creer_espace(tenant_id: str, nom: object, brief: object) -> dict:
                           largeur=420, hauteur=320, meta={"titre": "Brief du projet"},
                           analyser=False, nouvel_espace=True)
     return {"espace": nom, "objet_id": carte["objet_id"]}
+
+
+def _sources_mission(sources: object) -> dict[str, int]:
+    if not isinstance(sources, list) or len(sources) > 12:
+        raise MissionError("board", "Sélectionnez au maximum 12 cartes sources.")
+    versions = {}
+    for source in sources:
+        if not isinstance(source, dict) or set(source) != {"id", "version"}:
+            raise MissionError("board", "Chaque source doit indiquer son identifiant et sa version.")
+        oid, version = source["id"], source["version"]
+        if not isinstance(oid, str) or not re.fullmatch(r"BO-[0-9a-f]{12}", oid):
+            raise MissionError("board", "Identifiant de carte source invalide.")
+        if type(version) is not int or version < 1:
+            raise MissionError("board", "La version de chaque source doit être un entier positif.")
+        if oid in versions:
+            raise MissionError("board", "Une même carte source ne peut figurer qu'une fois dans la sélection.")
+        versions[oid] = version
+    return versions
+
+
+def _verifier_sources(c, tenant_id: str, espace: str, versions: dict[str, int]) -> None:
+    """Ne lire que les références, sans consulter le contenu des cartes ou des fichiers."""
+    if not versions:
+        return
+    verrou = " FOR UPDATE" if missions.backend().nom == "postgres" else ""
+    marques = ",".join("?" * len(versions))
+    lignes = c.execute("SELECT id, version FROM board_objets WHERE tenant_id=? AND espace=? AND supprime=0 "
+                       f"AND id IN ({marques}) ORDER BY id" + verrou, (tenant_id, espace, *versions)).fetchall()
+    if len(lignes) != len(versions):
+        raise MissionError("inconnue", "Une carte source est introuvable dans ce projet. Vérifiez la sélection.")
+    if any(ligne["version"] != versions[ligne["id"]] for ligne in lignes):
+        raise MissionError("conflit", "Une carte source a changé. Vérifiez le contexte avant de relancer.")
+
+
+def creer_mission(tenant_id: str, demande: dict) -> dict:
+    """Crée le cadrage L1, sa carte et ses liens dans une seule transaction du Studio."""
+    objectif, contexte = demande.get("objectif"), demande.get("contexte", "")
+    fournisseur, priorite = demande.get("fournisseur", "auto"), demande.get("priorite", "P1")
+    if not isinstance(objectif, str) or not objectif.strip():
+        raise MissionError("board", "Indiquez l'objectif de la mission.")
+    if not isinstance(contexte, str) or len(objectif) > 500 or len(contexte) > 20_000:
+        raise MissionError("board", "Objectif (500 caractères) ou contexte (20 000 caractères) invalide.")
+    if any(unicodedata.category(ch) in ("Cc", "Cs") and ch not in "\r\n\t" for ch in objectif + contexte):
+        raise MissionError("board", "L'objectif et le contexte doivent être du texte brut.")
+    if fournisseur not in ("auto", "claude", "codex") or priorite not in ("P1", "P2", "P3"):
+        raise MissionError("board", "Fournisseur ou priorité invalide.")
+    espace = demande.get("espace", "accueil")
+    if not isinstance(espace, str) or not espace.isprintable() or len(espace) > ESPACE_MAX:
+        raise MissionError("board", "Nom de projet invalide.")
+    espace = nom_espace(espace)
+    x, y = demande.get("x", 0), demande.get("y", 0)
+    if any(type(v) not in (int, float) or not -GEOMETRIE_MAX <= v <= GEOMETRIE_MAX for v in (x, y)):
+        raise MissionError("board", "Position de la mission invalide.")
+    versions = _sources_mission(demande.get("sources", []))
+    operation = demande.get("operation_id")
+    if "operation_id" in demande and not (isinstance(operation, str) and
+                                          re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", operation)):
+        raise MissionError("board", "Identifiant d'opération invalide.")
+
+    # Le contexte prévisualisé est transmis tel quel. Les sources attestent la provenance, sans accorder d'outil.
+    objectif = objectif.strip()
+    document = f"Objectif : {objectif}\n\n{contexte}" if contexte else objectif
+    spec = missions._valider_spec({"type": "analyse_document", "niveau": "L1", "capacites": ["analyse"],
+                                   "fournisseur": fournisseur, "travail": {"document": document}})
+    meta = json.dumps({"description": contexte[:400]} if contexte else {}, ensure_ascii=False)
+    now = time.time()
+    with transaction(tenant_id) as c:
+        def appliquer():
+            _verifier_sources(c, tenant_id, espace, versions)
+            mi = missions._creer_mission(c, tenant_id, objectif, [spec], source="studio", demandeur="studio:humain",
+                                         cle_idempotence=None, now=now)
+            oid = missions._inserer_objet(c, tenant_id, espace, "mission", "", auteur="studio", x=x, y=y,
+                                          largeur=452, hauteur=362, priorite=priorite, meta_txt=meta,
+                                          mission_id=mi["mission_id"], now=now)
+            # Une provenance est navigable. Un lien « alimente » réinjecterait le texte complet
+            # lors d'une nouvelle analyse, y compris les passages retirés par la personne.
+            for source_id in versions:
+                _inserer_lien(c, tenant_id, espace, source_id, oid, libelle="Source du brief", style="defaut",
+                              par="studio", now=now)
+            return {"mission_id": mi["mission_id"], "taches": mi["taches"], "objet_id": oid}
+
+        if not operation:
+            return appliquer()
+        # Avant le premier reçu, deux requêtes simultanées doivent prendre le même verrou (SQLite : BEGIN IMMEDIATE).
+        if missions.backend().nom == "postgres":
+            c.execute("SELECT tenant_id FROM reglages_tenant WHERE tenant_id=? FOR UPDATE", (tenant_id,))
+        return outbox.appliquer_une_fois(c, tenant_id, "studio.mission", operation, demande, appliquer, now=now)
 
 
 def espaces(tenant_id: str) -> list[dict]:
@@ -597,13 +684,19 @@ def lier(tenant_id: str, espace: str, source_id: str, cible_id: str, *, libelle:
             return existant["id"]
         if style == "depend":  # une dépendance qui ferme une boucle bloquerait toutes ses cartes : refusée (code `cycle`)
             board_relations.verifier_cycle(c, tenant_id, espace, source_id, cible_id)
-        lid = _id("BL")
-        c.execute("INSERT INTO board_liens (id, tenant_id, espace, source_id, cible_id, libelle, style, cree, maj, auteur) "
-                  "VALUES (?,?,?,?,?,?,?,?,?,?)", (lid, tenant_id, espace, source_id, cible_id, libelle[:60], style, now, now,
-                                                    "jarvis" if par.startswith("jarvis") else "humain"))
-        _evenement(c, tenant_id, "board_lien", now=now, lien_id=lid, source_id=source_id, cible_id=cible_id, par=par,
-                   espace=espace, version=1, style=style)
-        return lid
+        return _inserer_lien(c, tenant_id, espace, source_id, cible_id, libelle=libelle, style=style, par=par, now=now)
+
+
+def _inserer_lien(c, tenant_id: str, espace: str, source_id: str, cible_id: str, *, libelle: str, style: str,
+                  par: str, now: float) -> str:
+    """Insère une relation déjà validée et son événement dans la transaction de l'appelant."""
+    lid = _id("BL")
+    c.execute("INSERT INTO board_liens (id, tenant_id, espace, source_id, cible_id, libelle, style, cree, maj, auteur) "
+              "VALUES (?,?,?,?,?,?,?,?,?,?)", (lid, tenant_id, espace, source_id, cible_id, libelle[:60], style, now, now,
+                                                "jarvis" if par.startswith("jarvis") else "humain"))
+    _evenement(c, tenant_id, "board_lien", now=now, lien_id=lid, source_id=source_id, cible_id=cible_id, par=par,
+               espace=espace, version=1, style=style)
+    return lid
 
 
 def modifier_lien(tenant_id: str, lien_id: str, *, libelle: str | None = None, style: str | None = None,
