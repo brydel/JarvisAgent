@@ -25,8 +25,10 @@ import test_board_intelligence
 import test_board_tableau
 import test_board_v2
 import test_memoire_orchestre
+import test_mesures_competences
 import test_missions
 import test_references
+import test_registre_competences
 import test_studio
 
 from jarvis import adaptateurs as ad, board, config, coureur, missions as mi  # noqa: E402
@@ -118,6 +120,8 @@ _rejouer(test_missions.MachineEtatsTest, test_missions.TrancheVerticaleTest, tes
 _rejouer(test_references.StockageTest, test_references.ApiTest)  # bibliothèque de références : mêmes tests sous RLS
 _rejouer(test_memoire_orchestre.MemoireOrchestreTest, test_memoire_orchestre.ApiMemoireOrchestreTest,
          test_automatisations_memoire.MemoireTest)
+_rejouer(test_mesures_competences.MesuresTest, test_registre_competences.RegistreCompetencesTest,
+         test_registre_competences.ApiRegistreTest)
 # effets des relations (blocage, boucles, alimentation, citations) et file de relecture, sur PostgreSQL réel
 _rejouer(test_board_intelligence.BlocageTest, test_board_intelligence.CycleTest, test_board_intelligence.AlimentationTest,
          test_board_intelligence.InspireTest, test_board_intelligence.RelectureTest, test_board_intelligence.ApiIntelligenceTest)
