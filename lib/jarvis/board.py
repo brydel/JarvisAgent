@@ -338,6 +338,9 @@ def _enregistrer_modification(c, o, champs: dict, *, par: str, now: float, ref: 
               (*colonnes.values(), now, o["id"], o["tenant_id"]))
     _evenement(c, o["tenant_id"], "board_maj", now=now, objet_id=o["id"], champs=sorted(champs), par=par,
                espace=o["espace"], version=o["version"] + 1)
+    if "priorite" in champs or ("meta" in champs and o["type"] == "tache"):
+        from . import automatisations
+        automatisations.carte_modifiee(c, o, champs, now)
     return {"version": o["version"] + 1}
 
 
@@ -489,6 +492,9 @@ def supprimer_detail(tenant_id: str, ids: list[str], *, par: str, restaurer: boo
             if oid in presents:
                 par_espace.setdefault(presents[oid]["espace"], []).append(oid)
         for espace, objets_espace in par_espace.items():
+            if not restaurer:
+                from . import automatisations
+                automatisations.sources_supprimees(c, tenant_id, espace, objets_espace, now)
             _evenement(c, tenant_id, "board_restaure" if restaurer else "board_supprime", now=now, objets=objets_espace,
                        par=par, espace=espace)
         return {"n": len(presents), "versions": {oid: o["version"] + 1 for oid, o in presents.items()}, "liens": liens}
