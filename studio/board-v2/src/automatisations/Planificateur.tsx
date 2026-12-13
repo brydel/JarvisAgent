@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, ChevronDown, FileText, Fingerprint, LockKeyhole, SlidersHorizontal, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, BrainCircuit, Check, ChevronDown, FileText, Fingerprint, LockKeyhole, SlidersHorizontal, Sparkles } from "lucide-react";
 import type { ObjetBoard } from "../types";
 import { ChoisirCarte } from "../relations/ChoisirCarte";
 import { ROLES } from "./Parcours";
@@ -37,7 +37,7 @@ function Fleur({ roles }: { roles: RoleAuto[] }) {
 type Props = {
   base: PlanAuto; version: number; sources: ObjetBoard[]; titres: Map<string, string>; saisie?: string;
   configurees: Set<string>; blocage: string; suspendu: boolean;
-  choisir(id: string): void; appliquer(p: PlanOrchestre): void; retour(): void; modifier(saisie?: string): void;
+  choisir(id: string): void; appliquer(p: PlanOrchestre, enrichir?: boolean): void; retour(): void; modifier(saisie?: string): void;
 };
 
 export function Planificateur({ base, version, sources, titres, configurees, blocage, suspendu, saisie,
@@ -109,10 +109,14 @@ export function Planificateur({ base, version, sources, titres, configurees, blo
           onChange={e => regler({ ...options, reprises: e.target.checked })}/>Prévoir des reprises en cas d’échec</label>
       </details>
     </div> : <Apercu resultat={apercu.resultat} titre={titre} role={role} voir={voir}/>}
+    {apercu && Object.keys(base.orchestre?.memoire ?? {}).length > 0 &&
+      <p className="rm-avertir">Ce nouveau plan repart sans les compétences et passages du plan précédent.</p>}
     {invalide && <p className="rp-erreur" role="alert">{invalide}</p>}
     {!suspendu && <footer className="cx-pied ra-pied rp-pied">
       {apercu ? <>
         <button type="button" onClick={() => proposer(undefined)}><ArrowLeft size={16}/>Ajuster la demande</button>
+        <button type="button" className="rm-enrichir" disabled={!!invalide}
+          onClick={() => appliquer(apercu.resultat.plan, true)}><BrainCircuit size={16}/>Choisir les sources</button>
         <button type="button" className="cx-sauver" disabled={!!invalide}
           onClick={() => appliquer(apercu.resultat.plan)}>Utiliser ce plan<ArrowRight size={16}/></button>
       </> : <>

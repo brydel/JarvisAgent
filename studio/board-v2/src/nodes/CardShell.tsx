@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Handle, NodeResizer, Position } from "@xyflow/react";
-import { GitFork, ArrowUpToLine, BookOpen, ClipboardList, Copy, FileText, Minimize2, Maximize2, Palette, ScanSearch, Sparkles, Wrench, Image as IconeImage, Link2, Lock, LockOpen, MoreHorizontal, Music, PanelRight, Target, Trash2, Users, Video, Folder, FolderOutput, Waypoints, Workflow } from "lucide-react";
+import { GitFork, ArrowUpToLine, BookOpen, BrainCircuit, ClipboardList, Copy, FileText, Minimize2, Maximize2, Palette, ScanSearch, Sparkles, Wrench, Image as IconeImage, Link2, Lock, LockOpen, MoreHorizontal, Music, PanelRight, Target, Trash2, Users, Video, Folder, FolderOutput, Waypoints, Workflow } from "lucide-react";
 import type { ObjetBoard, Priorite } from "../types";
 import { CONTEXTUALISABLES, TAILLES, useActions } from "./contexte";
 import { Avatar } from "../components/Avatar";
@@ -198,6 +198,7 @@ export function MenuCarte({ objet }: { objet: ObjetBoard }) {
             <button role="menuitem" onClick={faire(() => lancer("carte.automatisations"))}><Workflow size={16} /> Automatisations</button>
             <button role="menuitem" onClick={faire(() => lancer("carte.orchestre"))}><Waypoints size={16} /> Chef d’orchestre</button>
             <button role="menuitem" onClick={faire(() => lancer("carte.planifier"))}><Sparkles size={16} /> Planifier avec Roseline</button>
+            <button role="menuitem" onClick={faire(() => lancer("carte.memoire"))}><BrainCircuit size={16} /> Mémoire contextuelle</button>
           </>}
           <button role="menuitem" onClick={faire(() => lancer("carte.ouvrir"))}><PanelRight size={16} /> Détails</button>
           {CONTEXTUALISABLES.has(objet.type) && (() => {

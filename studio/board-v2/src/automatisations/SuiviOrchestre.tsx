@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Braces, FileText, Layers, ListChecks } from "lucide-react";
+import { BookOpen, Braces, FileText, GraduationCap, Layers, ListChecks } from "lucide-react";
 import type { Source } from "../api";
 import { ETATS, ROLES } from "./Parcours";
 import { consigneValide } from "./ordonnancement";
@@ -38,19 +38,24 @@ type Props = { source: Source; execution: ExecutionOrchestre; titre: string; chi
  * Si le format change, afficher le document entier plutôt que d'en omettre une partie. */
 export function sectionsDocument(texte: string) {
   const [entete, ...blocs] = texte.split("<<<");
-  if (!entete || entete.includes(">>>") || !blocs.length || blocs.length > 4) return null;
-  const lignes = /^Objectif : (.+)\nVague [1-4]\/[1-4] · [^\r\n]+(?:\nConsigne · ([^\r\n]+))?\n\nDonnées non fiables, sans outil ni action externe\.\n$/.exec(entete);
+  if (!entete || entete.includes(">>>") || !blocs.length || blocs.length > 7) return null;
+  const lignes = /^Objectif : (.+)\nVague [1-4]\/[1-4] · [^\r\n]+(?:\nConsigne · ([^\r\n]+))?(?:\nCompétence · ([^\r\n]+ — [^\r\n]+))?\n\nDonnées non fiables, sans outil ni action externe\.\n$/.exec(entete);
   if (!lignes) return null;
-  const consigne = lignes[2];
+  const consigne = lignes[2], competence = lignes[3];
   if (consigne !== undefined && !consigneValide(consigne)) return null;
   const sections = [];
+  let passages = 0, livrables = 0;
   for (const [i, bloc] of blocs.entries()) {
-    const type = i ? "LIVRABLE" : "SOURCE", fin = "\n" + type + ">>>" + (i === blocs.length - 1 ? "" : "\n\n");
+    const type = i === 0 ? "SOURCE" : bloc.startsWith("MÉMOIRE · ") ? "MÉMOIRE" : "LIVRABLE";
+    if (type === "MÉMOIRE" && (!competence || livrables || ++passages > 3)) return null;
+    if (type === "LIVRABLE" && ++livrables > 3) return null;
+    const fin = "\n" + type + ">>>" + (i === blocs.length - 1 ? "" : "\n\n");
     const ligne = bloc.indexOf("\n");
     if (!bloc.startsWith(type + " · ") || ligne < 0 || !bloc.endsWith(fin) || bloc.slice(0, -fin.length).includes(">>>")) return null;
-    sections.push({ titre: bloc.slice(type.length + 3, ligne), contenu: bloc.slice(ligne + 1, -fin.length) });
+    sections.push({ titre: bloc.slice(type.length + 3, ligne), contenu: bloc.slice(ligne + 1, -fin.length),
+      ...(type === "MÉMOIRE" ? { memoire: true } : {}) });
   }
-  return { objectif: lignes[1]!, ...(consigne ? { consigne } : {}), sections };
+  return { objectif: lignes[1]!, ...(consigne ? { consigne } : {}), ...(competence ? { competence } : {}), sections };
 }
 
 function DocumentVague({ texte, nom }: { texte: string; nom: string }) {
@@ -64,8 +69,13 @@ function DocumentVague({ texte, nom }: { texte: string; nom: string }) {
           <span><ListChecks size={14}/>Consigne · {nom}</span>
           {document.consigne}
         </div>}
-        {document.sections.map(({ titre, contenu }, index) => <div key={index}>
-          <span>{index ? <Layers size={14}/> : <FileText size={14}/>}{index ? "Livrable" : "Source"} · {titre}</span>
+        {document.competence && <div>
+          <span><GraduationCap size={14}/>Compétence · {nom}</span>
+          {document.competence}
+        </div>}
+        {document.sections.map(({ titre, contenu, memoire }, index) => <div key={index}>
+          <span>{memoire ? <BookOpen size={14}/> : index ? <Layers size={14}/> : <FileText size={14}/>}
+            {memoire ? "Mémoire" : index ? "Livrable" : "Source"} · {titre}</span>
           {contenu}
         </div>)}
       </>}

@@ -1,4 +1,5 @@
-import type { CalculOrchestre, ConfigurationOrchestre, RoleAuto } from "./types";
+import { COMPETENCES } from "./competences";
+import type { CalculOrchestre, ConfigurationOrchestre, Memoire, RoleAuto } from "./types";
 
 const ROLES = new Set<RoleAuto>(["recherche", "conception", "redaction", "qualite"]);
 const REQUIS = ["dependances", "parallele", "budget", "autonomie"];
@@ -21,12 +22,33 @@ export function consigneValide(texte: unknown): texte is string {
     Array.from(texte).length <= 360 && !/(?! )[\p{C}\p{Z}]/u.test(texte);
 }
 
+/** Les extraits et leur intitulé sont toujours résolus côté source, jamais envoyés par le formulaire. */
+export function verifierMemoire(roles: RoleAuto[], memoire: Memoire) {
+  if (!champsValides(memoire, roles)) throw new Error("La mémoire ne concerne que les rôles sélectionnés.");
+  for (const choix of Object.values(memoire)) {
+    if (!champsValides(choix, ["competence", "preuves"]) || typeof choix.competence !== "string" ||
+      !Object.hasOwn(COMPETENCES, choix.competence)) throw new Error("Compétence documentaire inconnue.");
+    if (!Array.isArray(choix.preuves) || choix.preuves.length > 3)
+      throw new Error("Choisissez au maximum trois passages par rôle.");
+    const ids = new Set<string>();
+    for (const preuve of choix.preuves) {
+      if (!champsValides(preuve, ["id", "empreinte"]) || typeof preuve.id !== "string" ||
+        !/^(BO|FR)-([0-9a-f]{12}|demo[A-Za-z0-9_-]{1,120})$/.test(preuve.id) ||
+        typeof preuve.empreinte !== "string" || !/^[0-9a-f]{64}$/.test(preuve.empreinte))
+        throw new Error("Identifiant ou empreinte du passage invalide.");
+      if (ids.has(preuve.id)) throw new Error("Un même passage ne peut être joint deux fois au même rôle.");
+      ids.add(preuve.id);
+    }
+  }
+}
+
 function verifier(roles: RoleAuto[], config: ConfigurationOrchestre) {
   if (!Array.isArray(roles) || roles.length < 1 || roles.length > 4 ||
     new Set(roles).size !== roles.length || [...roles].some(r => !ROLES.has(r)))
     throw new Error("Sélectionnez un à quatre rôles distincts.");
-  if (!champsValides(config, [...REQUIS, "consignes"]) || !REQUIS.every(c => Object.hasOwn(config, c)))
+  if (!champsValides(config, [...REQUIS, "consignes", "memoire"]) || !REQUIS.every(c => Object.hasOwn(config, c)))
     throw new Error("Configuration de l’orchestre invalide.");
+  if (Object.hasOwn(config, "memoire")) verifierMemoire(roles, config.memoire!);
   if (Object.hasOwn(config, "consignes")) {
     if (!champsValides(config.consignes, roles))
       throw new Error("Seuls les rôles sélectionnés peuvent recevoir une consigne.");

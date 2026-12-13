@@ -36,6 +36,10 @@ export function equipe(plan: PlanOrchestre, role: RoleAuto): PlanOrchestre {
     orchestre.consignes = { ...config.consignes };
     delete orchestre.consignes[role];
   }
+  if (inclus && config.memoire) {
+    orchestre.memoire = { ...config.memoire };
+    delete orchestre.memoire[role];
+  }
   return { ...plan, roles, orchestre };
 }
 

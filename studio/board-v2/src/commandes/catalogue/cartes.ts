@@ -1,7 +1,7 @@
 // Cartes intelligentes : chaque type de carte déclare ici ses actions contextuelles. Elles apparaissent dans la barre
 // flottante au-dessus de la sélection et dans le menu contextuel, et restent trouvables dans la palette.
 // Aucune de ces actions ne lance un agent ni un effet externe sans que le libellé le dise.
-import { GitFork, BookOpen, FileCheck2, FileWarning, ImageDown, Link2, ListTodo, Minimize2, PanelRight, ScanSearch, Sparkles, Spline, ThumbsUp, Trash2, Waypoints, Workflow } from "lucide-react";
+import { GitFork, BookOpen, BrainCircuit, FileCheck2, FileWarning, ImageDown, Link2, ListTodo, Minimize2, PanelRight, ScanSearch, Sparkles, Spline, ThumbsUp, Trash2, Waypoints, Workflow } from "lucide-react";
 import { cartesProches, estLivrable } from "../../cartes/etat";
 import { COULEURS, type NomCouleur } from "../../etat/ui";
 import { TAILLES } from "../../nodes/contexte";
@@ -124,11 +124,14 @@ const automatisations = ([
     motsCles: "chef d'orchestre orchestration agents vagues parallèles dépendances budget autonomie" },
   { mode: "planifier", libelle: "Planifier avec Roseline", icone: Sparkles,
     motsCles: "planificateur planification objectif proposer parcours étapes agents" },
+  { mode: "memoire", libelle: "Mémoire contextuelle", icone: BrainCircuit,
+    motsCles: "contexte retrouver cartes sources projet agents" },
 ] as const).map(({ mode, ...commande }): Commande<ContexteBoard> => ({
   id: "carte." + mode, ...commande, categorie: "Carte", niveau: "lecture", emplacements: ["menu"],
   concerne: (c) => !c.lien && !!sourceAutomatisation(c),
-  // La palette accepte une ouverture générale. Un clic droit doit viser une carte à planifier.
-  disponible: (c) => !enLecture(c) && !c.lien && (mode !== "planifier" || !c.point || !!sourceAutomatisation(c)),
+  // Pour la mémoire et le planificateur, seul le menu contextuel exige une carte source.
+  disponible: (c) => !enLecture(c) && !c.lien
+    && (!c.point || (mode !== "planifier" && mode !== "memoire") || !!sourceAutomatisation(c)),
   raison: raisonLecture,
   executer: (c) => c.b.ouvrirAutomatisations(mode, sourceAutomatisation(c)),
 }));

@@ -2,9 +2,39 @@ export type RoleAuto = "recherche" | "conception" | "redaction" | "qualite";
 export type ConditionAuto = "p1" | "p2" | "p3" | "termine" | "texte";
 export type DeclencheurAuto = "manuel" | "priorite" | "termine";
 
+export type Competence = "recouper" | "comparer" | "synthetiser" | "auditer";
+export interface Preuve { id: string; empreinte: string }
+export interface MemoireRole { competence: Competence; preuves: Preuve[] }
+export type Memoire = Partial<Record<RoleAuto, MemoireRole>>;
+
+export interface PassageMemoire extends Preuve {
+  carte_id: string;
+  nature: "decision" | "fichier" | "note";
+  titre: string;
+  section: string;
+  extrait: string;
+  citation: string;
+  raisons: string[];
+}
+
+export interface DemandeMemoire extends MemoireRole {
+  source_id: string;
+  nom: string;
+  role: RoleAuto;
+  consigne: string;
+  recherche: string;
+}
+
+export interface ResultatMemoire {
+  propositions: PassageMemoire[];
+  selection: PassageMemoire[];
+  incomplets: boolean;
+}
+
 export type ConfigurationOrchestre = {
   dependances: Partial<Record<RoleAuto, RoleAuto[]>>;
   consignes?: Partial<Record<RoleAuto, string>>;
+  memoire?: Memoire;
   parallele: number;
   budget: number;
   autonomie: "vague" | "parcours";

@@ -218,7 +218,7 @@ describe("catalogue des commandes du Board", () => {
   it("chaque commande a un identifiant « domaine.action », un libellé français et une catégorie", () => {
     const d = double([carte("A")]);
     const toutes = registre.toutes();
-    expect(toutes.length).toBe(117);
+    expect(toutes.length).toBe(118);
     for (const c of toutes) {
       expect(c.id).toMatch(/^[a-z]+(\.[a-zA-Z0-9]+)+$/);
       expect(libelleDe(c, ctx(d, ["A"])).length).toBeGreaterThan(3);
@@ -354,7 +354,7 @@ describe("catalogue des commandes du Board", () => {
     expect(d.toasts[1]).toBe("Aucune carte ne partage de mots avec celle-ci");
   });
 
-  it.each(["automatisations", "orchestre", "planifier"])("ouvre le mode %s depuis la palette ou une carte source unique, sans lancer de mission", async mode => {
+  it.each(["automatisations", "orchestre", "planifier", "memoire"])("ouvre le mode %s depuis la palette ou une carte source unique, sans lancer de mission", async mode => {
     const d = double([carte("A"), carte("B", { type: "image" })]);
     const id = "carte." + mode;
     expect(registre.disponibles(ctx(d), "palette").map(c => c.id)).toContain(id);
@@ -368,11 +368,14 @@ describe("catalogue des commandes du Board", () => {
     expect(d.journal).toEqual([`${mode}:toutes`, `${mode}:A`, `${mode}:toutes`, `${mode}:toutes`]);
   });
 
-  it("propose Planifier avec Roseline au clic droit sur une carte source uniquement", () => {
+  it.each([
+    ["carte.planifier", "Planifier avec Roseline"],
+    ["carte.memoire", "Mémoire contextuelle"],
+  ])("propose %s au clic droit sur une carte source uniquement", (id, libelle) => {
     const d = double([carte("A"), carte("B", { type: "image" })]);
     const proposer = (selection: string[]) => registre.proposees(ctx(d, selection, { point: { x: 42, y: 18 } }), "menu")
-      .find(p => p.cmd.id === "carte.planifier");
-    expect(proposer(["A"])?.cmd.libelle).toBe("Planifier avec Roseline");
+      .find(p => p.cmd.id === id);
+    expect(proposer(["A"])?.cmd.libelle).toBe(libelle);
     expect(proposer(["B"])).toBeUndefined();
     expect(proposer(["A", "B"])).toBeUndefined();
     expect(proposer([])).toBeUndefined();
