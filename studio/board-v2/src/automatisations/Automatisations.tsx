@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, BrainCircuit, Check, History, Play, RefreshCw, Sparkles, Workflow, X } from "lucide-react";
+import { ArrowRight, BrainCircuit, Check, History, LibraryBig, Play, RefreshCw, Sparkles, Workflow, X } from "lucide-react";
 import { ErreurApi, type Source } from "../api";
 import { operation } from "../conversations/texte";
 import { LIBELLE_TYPE } from "../lib/format";
@@ -9,6 +9,7 @@ import { Parcours } from "./Parcours";
 import { Accord } from "./Accord";
 import { Orchestre } from "./Orchestre";
 import { MemoireContextuelle } from "./Memoire";
+import { Registre } from "./Registre";
 import { Planificateur } from "./Planificateur";
 import { orchestrer } from "./strategie";
 import { Schema } from "./Schema";
@@ -21,6 +22,7 @@ import "./automatisations.css";
 import "./orchestre.css";
 import "./planificateur.css";
 import "./memoire.css";
+import "./registre.css";
 
 interface Props {
   source: Source;
@@ -29,6 +31,7 @@ interface Props {
   orchestre?: boolean;
   planifier?: boolean;
   memoire?: boolean;
+  registre?: boolean;
   execution?: string;
   fermer(): void;
 }
@@ -46,13 +49,15 @@ function editer(a: Automatisation | undefined, id: string): PlanAuto {
   return { source_id: id, nom: a.nom, declencheur: a.declencheur, mode: a.mode, conditions: a.conditions, roles: a.roles, active: a.active, orchestre: a.orchestre };
 }
 
-export function Automatisations({ source, objets, initiale, fermer, execution, orchestre, planifier, memoire }: Props) {
+export function Automatisations({ source, objets, initiale, fermer, execution, orchestre, planifier, memoire, registre }: Props) {
   const dialogue = useRef<HTMLDialogElement>(null);
   const [etat, poser] = useState<EtatAutomatisations>();
   const [erreur, alerter] = useState("");
   const [occupe, bloquer] = useState(false);
   const [activite, suivre] = useState(!!execution);
-  const [visuel, composer] = useState(!!orchestre || !!planifier || !!memoire);
+  const [visuel, composer] = useState(!!orchestre || !!planifier || !!memoire || !!registre);
+  const [catalogue, parcourir] = useState<boolean | RoleAuto>(!!registre);
+  const [modifie, noterChoix] = useState(false);
   const [contexte, consulter] = useState<boolean | RoleAuto>(!!memoire);
   const [intention, planifierAvec] = useState(!!planifier);
   const [saisie, noterDemande] = useState<string>();
@@ -86,8 +91,8 @@ export function Automatisations({ source, objets, initiale, fermer, execution, o
     ?? sources.find(o => !o.verrouille)?.id ?? sources[0]?.id ?? "";
   useEffect(() => {
     // Une autre mission peut se terminer pendant la saisie. Garder la carte affichée lors de l’ouverture.
-    if ((intention || contexte) && etat && id && !sourceId) selectionner(id);
-  }, [intention, contexte, etat, id, sourceId]);
+    if ((intention || contexte || catalogue) && etat && id && !sourceId) selectionner(id);
+  }, [intention, contexte, catalogue, etat, id, sourceId]);
   const carte = sources.find(o => o.id === id);
   const a = etat?.automatisations.find(item => item.source_id === id);
   const instance = etat?.executions.find(item => item.automatisation_id === a?.id && ouverte(item));
@@ -148,11 +153,11 @@ export function Automatisations({ source, objets, initiale, fermer, execution, o
   }, [pause]);
   useLayoutEffect(() => {
     if (dialogue.current && !intention) dialogue.current.scrollTop = 0;
-  }, [activite, visuel, intention, contexte, e?.id, e?.version]);
+  }, [activite, visuel, intention, contexte, catalogue, e?.id, e?.version]);
 
   function sortir() {
     if (ecriture.current) return;
-    if ((brouillons.size || saisie !== undefined) && !abandon) { confirmer(true); return; }
+    if ((brouillons.size || saisie !== undefined || modifie) && !abandon) { confirmer(true); return; }
     fermer();
   }
   function onglet(versSuivi: boolean, execution?: ExecutionAuto) {
@@ -203,6 +208,8 @@ export function Automatisations({ source, objets, initiale, fermer, execution, o
 
   const apercu = activite ? !!e?.orchestration : visuel;
   function retour() {
+    parcourir(false);
+    noterChoix(false);
     consulter(false);
     planifierAvec(false);
     noterDemande(undefined);
@@ -212,14 +219,14 @@ export function Automatisations({ source, objets, initiale, fermer, execution, o
   const blocage = instance ? "Une exécution est ouverte sur cette carte. Termine-la ou choisis une autre carte." :
     !carte ? "Choisis une carte disponible." : carte.verrouille ? "Déverrouille la carte ou choisis-en une autre." : "";
   return <dialog ref={dialogue} aria-labelledby="ra-titre" className="cx-dialogue ra-dialogue" data-orchestre={apercu}
-    data-planifier={intention} data-memoire={!!contexte}
+    data-planifier={intention} data-memoire={!!contexte} data-registre={!!catalogue}
     onCancel={ev => { ev.preventDefault(); if (abandon) confirmer(false); else sortir(); }}
     onKeyDown={ev => ev.stopPropagation()}>
     <header className="cx-entete ra-entete">
-      <span>{contexte ? <BrainCircuit size={21} aria-hidden/> : intention ? <Sparkles size={20} aria-hidden/> : <Workflow size={21} aria-hidden/>}</span>
-      <h2 id="ra-titre" tabIndex={-1}>{contexte ? "Mémoire contextuelle" : intention ? "Planifier avec Roseline" : visuel && !activite ? "Chef d’orchestre" : "Automatisations"}</h2>
+      <span>{catalogue ? <LibraryBig size={21} aria-hidden/> : contexte ? <BrainCircuit size={21} aria-hidden/> : intention ? <Sparkles size={20} aria-hidden/> : <Workflow size={21} aria-hidden/>}</span>
+      <h2 id="ra-titre" tabIndex={-1}>{catalogue ? "Registre de compétences" : contexte ? "Mémoire contextuelle" : intention ? "Planifier avec Roseline" : visuel && !activite ? "Chef d’orchestre" : "Automatisations"}</h2>
       {source.demo && <small>Démo</small>}
-      {!intention && !contexte && <div className="ra-segments" role="group" aria-label="Affichage">
+      {!intention && !contexte && !catalogue && <div className="ra-segments" role="group" aria-label="Affichage">
         <button type="button" disabled={occupe} aria-pressed={!activite && !visuel} onClick={() => { composer(false); onglet(false); }}>Parcours</button>
         <button type="button" disabled={occupe} aria-pressed={!activite && visuel} onClick={() => { composer(true); onglet(false); }}>Orchestre</button>
         <button type="button" disabled={occupe} aria-pressed={activite} onClick={() => onglet(true)}>
@@ -230,6 +237,13 @@ export function Automatisations({ source, objets, initiale, fermer, execution, o
     {!etat && !erreur && <p className="ra-vide" role="status">Lecture des automatisations…</p>}
     {etat && (activite ?
       <Suivi source={source} titres={titres} executions={etat.executions} selection={e} choisir={examiner}/> :
+      sources.length && catalogue ? <Registre key={id} source={source} plan={propose} titre={titres.get(id) ?? id}
+        version={a?.version ?? 0} initial={catalogue === true ? undefined : catalogue} suspendu={abandon}
+        blocage={blocage || (brouillon && brouillon.version !== (a?.version ?? 0) ? "Le plan a changé. Rouvre le registre." : "")}
+        modifier={noterChoix} retour={retour} appliquer={(p, enrichir) => {
+          changer(p); selectionner(id); retour();
+          if (enrichir) consulter(true);
+        }}/> :
       sources.length && contexte ? <MemoireContextuelle key={id} source={source} plan={propose} objets={objets}
         titre={titres.get(id) ?? id} initial={contexte === true ? undefined : contexte} blocage={blocage}
         changer={changer} retour={retour} suspendu={abandon}/> :
@@ -241,6 +255,7 @@ export function Automatisations({ source, objets, initiale, fermer, execution, o
           if (enrichir) consulter(true);
         }}/> :
       sources.length && visuel ? <Orchestre key={id} plan={propose} titre={titres.get(id) ?? id} changer={changer}
+        registre={r => { selectionner(id); parcourir(r ?? true); confirmer(false); dialogue.current?.querySelector<HTMLElement>("#ra-titre")?.focus(); }}
         memoire={r => { selectionner(id); consulter(r ?? true); confirmer(false); dialogue.current?.querySelector<HTMLElement>("#ra-titre")?.focus(); }}
         planifier={() => { selectionner(id); planifierAvec(true); confirmer(false); }} lecture={lectureSeule || occupe}/> :
       sources.length ? <div className="ra-corps">
@@ -259,7 +274,7 @@ export function Automatisations({ source, objets, initiale, fermer, execution, o
     {erreur && <div className="cx-erreur" role="alert">{erreur} <button disabled={occupe} onClick={rafraichir}>Actualiser</button></div>}
     {abandon ? <footer className="cx-pied ra-pied"><span>Quitter sans enregistrer les modifications ?</span>
       <button onClick={() => confirmer(false)}>Rester</button><button className="cx-danger" onClick={fermer}>Quitter</button>
-    </footer> : (intention || contexte) && etat && sources.length ? null : <footer className="cx-pied ra-pied">
+    </footer> : (intention || contexte || catalogue) && etat && sources.length ? null : <footer className="cx-pied ra-pied">
       {activite ? <>
         <button type="button" className="cx-retirer" disabled={occupe} onClick={rafraichir} title="Actualiser" aria-label="Actualiser l’activité">
           <RefreshCw size={16}/><span>Actualiser</span></button>

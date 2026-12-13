@@ -1,7 +1,7 @@
 import { ErreurApi } from "../api";
 import { sourceEligible } from "../relations/aiguillage";
 import type { EtatBoard, ObjetBoard } from "../types";
-import { PAR_ROLE } from "./competences";
+import { COMPETENCES, PAR_ROLE } from "./competences";
 import { champsValides, verifierMemoire } from "./ordonnancement";
 import type { Competence, DemandeMemoire, Memoire, PassageMemoire, ResultatMemoire, RoleAuto } from "./types";
 
@@ -67,7 +67,7 @@ function passages(o: ObjetBoard): Passage[] {
   return FICHIERS.get(o.asset_id)?.map(([id, section, texte]) => creer(id, "fichier", section, texte)) ?? [];
 }
 
-const MOTS: Record<Competence, string> = {
+const MOTS: Partial<Record<Competence, string>> = {
   recouper: "faits besoins confirmer recouper entretiens chiffres preuves test observer",
   comparer: "options avantages contraintes compromis pistes comparer parcours exemple",
   synthetiser: "décisions motifs prochaines étapes résumer rédiger invitation messages",
@@ -91,7 +91,7 @@ function classement(d: DemandeMemoire, o: ObjetBoard) {
     { raison: "Recherche", termes: termes(d.recherche), poids: 16 },
     { raison: "Objectif", termes: termes(d.nom), poids: 5 },
     { raison: "Consigne", termes: termes(d.consigne), poids: 4 },
-    { raison: "Compétence", termes: termes(MOTS[d.competence]), poids: 3 },
+    { raison: "Compétence", termes: termes(MOTS[d.competence] ?? COMPETENCES[d.competence].mots), poids: 3 },
     { raison: "Carte source", termes: termes((o.mission?.objectif || (o.meta.titre ?? "") + " " + o.contenu).slice(0, 500)).slice(0, 32), poids: 2 },
     { raison: "Rôle", termes: termes(SPECIALITES[d.role]), poids: 1 },
   ];

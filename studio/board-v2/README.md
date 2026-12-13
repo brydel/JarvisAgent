@@ -196,6 +196,35 @@ Mettre à jour le serveur, les exécutants et le Board ensemble. La colonne JSON
 
 Depuis la racine, lancer `python3 -m unittest discover -s tests -p 'test_*memoire*.py'`. Avec PostgreSQL de test configuré, les mêmes scénarios sont repris dans `test_controle_pg.py`, ainsi que la migration d’un plan et de ses preuves. Dans `studio/board-v2`, lancer `npm run build`, `npm test` et `npx playwright test memoire.spec.ts planificateur.spec.ts orchestre.spec.ts`.
 
+## Registre de compétences
+
+Ouvre **Registre de compétences** depuis une carte, la palette de commandes ou le chef d’orchestre.
+La [démo du registre](/v2/?demo=1&vue=board&registre=1) fonctionne sans fournisseur d’IA.
+
+1. Saisis par exemple « Chiffrer le budget, puis vulgariser le rapport et contrôler les contradictions ».
+   **Proposer une équipe** prépare trois vagues. Recherche chiffre le projet, Rédaction adapte le livrable au public et Qualité contrôle la cohérence.
+2. Sélectionne un rôle pour lire la consigne et les indices qui ont orienté la suggestion. Choisis une autre compétence pour la remplacer.
+   Les choix explicites et les passages des rôles déjà configurés restent en place. Un rôle sans compétence dans une équipe partiellement configurée reste sans accès.
+3. **Choisir les sources** ouvre la mémoire afin d’attribuer des extraits à chaque rôle. **Utiliser cette équipe** ramène au chef d’orchestre.
+   Les deux actions ne modifient que le brouillon. Une nouvelle proposition recrée les dépendances, le budget et les consignes, retire les passages et revient au lancement manuel avec accord par vague.
+   Contrôle le plan, puis enregistre-le avant de préparer l’exécution.
+
+Le Board et le serveur partagent les huit fiches de `lib/jarvis/competences.json`. Chaque fiche définit un rôle privilégié,
+des indices de classement, des termes pour la recherche documentaire et un critère de travail.
+Le classement est local et déterministe. Il privilégie l’action confiée au rôle, puis son domaine et les mots de l’objectif.
+Les actions génériques pèsent moins que les termes spécifiques. Les recommandations n’ouvrent aucun fichier, ne lancent aucune extension
+et n’ajoutent aucun outil aux agents.
+
+**Résultats du projet** affiche les chiffres du couple rôle et compétence consulté. À partir de trois résultats réels, les rapports acceptés,
+échecs et reprises peuvent départager les suggestions proches. L’option est désactivable pendant la composition.
+L’acceptation mesure l’issue du contrôle du rapport, sans garantir l’exactitude de son contenu.
+La démo ne compte que les simulations de la session. Les simulations n’entrent jamais dans le classement.
+
+La lecture authentifiée `GET /api/v2/automatisations/registre?espace=…` renvoie les identifiants disponibles et des compteurs agrégés.
+La fenêtre couvre jusqu’à 100 exécutions lancées, hors annulations, par date de dernière modification dans le projet courant.
+Le serveur retrouve le rôle et sa compétence dans le plan figé de chaque vague. Il retient une issue finale par tâche documentaire principale
+et distingue les tentatives réelles supplémentaires. Les extraits, rapports et identifiants de mission ne figurent pas dans la réponse.
+
 ## Fiches de cartes
 
 Dans la [démo du Board](/v2/?demo=1&vue=board&carte=BO-demo-note), la **Note de cadrage** est déjà sélectionnée. Choisis **Fiche**, utilise le menu de la carte ou appuie sur `Ctrl/Cmd + Entrée` depuis le canevas.

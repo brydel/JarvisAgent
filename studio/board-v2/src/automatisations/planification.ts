@@ -11,17 +11,17 @@ type Profil = {
 
 const PROFILS: Record<RoleAuto, Profil> = {
   recherche: {
-    action: /^(analys|etudi|recherch|recens|recueill|inventori|identifi|explor|compar|extra[iy]|collect|rassembl|document|chiffr|estim|diagnostiqu|mesur|investigu|examin|class|prioris|releve|search|research|investigat|analyz|extract|assess|benchmark|find)/,
+    action: /^(analys|etudi|recherch|recens|recueill|inventori|identifi|explor|compar|extra[iy]|collect|rassembl|document|chiffr|estim|calcul|quantifi|diagnostiqu|mesur|investigu|examin|releve|search|research|investigat|analyz|extract|assess|benchmark|find)/,
     livrable: /\b(etude|etat des lieux|analyse|donnees|faits|besoins|recherche|benchmark|concurren\w*|diagnostic|comparatif|comparaison|inventaire|marche|veille|chiffres|tendances|insights)\b/,
     critere: "Appuie chaque constat sur un extrait de la carte. Signale ce qu’il manque pour conclure.",
   },
   conception: {
-    action: /^(con[cç][eo]|imagin|propos|ideati|ideer|modelis|esquiss|structur|planifi|prioritiz|defini|batir|elabor|organis|design|brainstorm|suggest|outline|sketch|prototyp)/,
+    action: /^(con[cç][eo]|imagin|propos|ideati|ideer|modelis|esquiss|structur|planifi|class|prioris|prioritiz|defini|batir|elabor|organis|design|brainstorm|suggest|outline|sketch|prototyp)/,
     livrable: /\b(conception|approche\w*|strateg\w*|piste\w*|solution\w*|plan|options?|maquette\w*|architecture|prototypes?|roadmap|parcours|alternatives?|idees?|scenarios?)\b/,
     critere: "Présente les pistes compatibles avec les contraintes du projet. Justifie le choix recommandé.",
   },
   redaction: {
-    action: /^(redig|ecri|reecri|reformul|resum|synthetis|tradui|present|formul|adapt|vulgaris|simplifi|compil|condens|summari|writ|draft|rewrit|translat|synthesiz)/,
+    action: /^(redig|ecri|reecri|reformul|resum|synthetis|tradui|present|formul|adapt|vulgaris|expliqu|simplifi|compil|condens|summari|writ|draft|rewrit|translat|synthesiz)/,
     livrable: /\b(redaction|synthese|compte rendu|textes?|rapports?|resumes?|communique|lettres?|courriels?|e?mails?|articles?|dossier|fiches?|notes?|newsletter|pitch|messages?|brochures?|presentation|contenus?|posts?|publications?|brief|page|copy|summary)\b/,
     critere: "Livre un texte directement réutilisable, adapté au public visé. Distingue les faits des hypothèses.",
   },
@@ -35,7 +35,7 @@ const LANCEMENT = /\b(lancement|lancer|campagne|mise sur le marche|commercialis\
 const EXTERNE = /\b(publie\w*|envoi\w*|envoy\w*|deploi\w*|deploy\w*|execut\w*|install\w*|supprim\w*|programm\w*|reserv\w*|achete\w*|post[ez]\w*|contacte\w*|en ligne|sur (le web|internet)|publish|send)\b/;
 const PARALLELE = /\b(en parallele|simultanement|en meme temps|conjointement|in parallel)\b/;
 const SEQUENCE = /\b(un par un|l un apres l autre|successivement|a la suite|en serie|sequentiellement)\b/;
-const EXCLUSION = /\b(?:sans(?! oublier)|sauf|pas de|ni|ne (?:pas|\w+ pas)|n \w+ pas|exclure|eviter de|without|no)\b/;
+export const EXCLUSION = /\b(?:sans(?! oublier)|sauf|pas de|ni|ne (?:pas|\w+ pas)|n \w+ pas|exclure|eviter de|without|no)\b/;
 const cle = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[’'-]/g, " ").trim();
 const uniques = <T,>(valeurs: T[]) => [...new Set(valeurs)];
 
@@ -86,6 +86,8 @@ export function planifier(base: PlanAuto, demande: string, options: Preferences 
     return { erreur: "Précise ton objectif en 160 caractères imprimables maximum." };
   const motifs: Proposition["motifs"] = {};
   const interdits = new Set<RoleAuto>();
+  const actions = new Map<RoleAuto, Set<string>>();
+  const exclusions: { role: RoleAuto; action?: string }[] = [];
   const avertissements: string[] = [];
   const etapes = groupes(demande.normalize("NFC"));
   const intentions = etapes.map(g => {
@@ -97,11 +99,14 @@ export function planifier(base: PlanAuto, demande: string, options: Preferences 
       const normalise = cle(segment);
       const negatif = EXCLUSION.test(normalise);
       const detectes = reperer(normalise, etapes.length === 1);
+      const action = (r: RoleAuto) => normalise.split(/[^a-z]+/).map(m => PROFILS[r].action.exec(m)?.[0]).find(Boolean);
       if (negatif) {
-        detectes.forEach(r => interdits.add(r));
+        detectes.forEach(role => exclusions.push({ role, action: action(role) }));
         continue;
       }
       for (const r of detectes) {
+        const verbe = action(r);
+        if (verbe) actions.set(r, new Set([...(actions.get(r) ?? []), verbe]));
         roles.push(r);
         motifs[r] = motifs[r] ? motifs[r] + " et " + segment : segment;
       }
@@ -109,6 +114,11 @@ export function planifier(base: PlanAuto, demande: string, options: Preferences 
     return { roles: uniques(roles), texte: cle(g) };
   });
 
+  // « Analyser sans chiffrer » conserve l'analyse. Un rôle exclu explicitement ou
+  // une action contradictoire restent écartés, y compris pour un lancement générique.
+  for (const { role, action } of exclusions) {
+    if (!action || !actions.has(role) || actions.get(role)!.has(action)) interdits.add(role);
+  }
   const roles: RoleAuto[] = [];
   const dependances: ConfigurationOrchestre["dependances"] = {};
   const consignes: NonNullable<ConfigurationOrchestre["consignes"]> = {};
