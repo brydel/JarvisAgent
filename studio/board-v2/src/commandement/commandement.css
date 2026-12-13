@@ -69,12 +69,13 @@
   text-wrap: balance; max-width: 100%;
 }
 .mc-presentation p { color: var(--rl-texte); line-height: 1.6; text-wrap: pretty; }
-.mc-outils { margin-top: 22px; gap: 8px; }
+.mc-outils { margin-top: 22px; gap: 8px; max-width: 100%; flex-wrap: wrap; }
 .mc-app .mc-outils button {
   border-radius: 24px; padding: 0 15px; border: var(--mc-bord);
   background: var(--rl-voile); color: var(--rl-titre);
 }
 .mc-outils svg.lucide { width: 16px; }
+.mc-app .mc-outils .mc-discuter { background: transparent; }
 .mc-app .mc-outils button.mc-stop { min-width: 40px; padding: 0; color: var(--rl-discret); }
 .mc-app .mc-outils button.mc-stop:hover { color: var(--rl-erreur); }
 .mc-rosace {
@@ -221,6 +222,11 @@
   .mc-corps textarea { font-size: 16px; }
   .mc-ressources header { gap: 14px; }
   .mc-ressources header button { min-height: 52px; }
+}
+@media (max-width: 440px) {
+  .mc-app .mc-outils button { padding-inline: 10px; gap: 5px; min-height: 44px; }
+  .mc-app .mc-outils button:first-child svg:last-child, .mc-discuter span { display: none; }
+  .mc-app .mc-outils button.mc-discuter { width: 44px; padding: 0; }
 }
 @media (max-width: 380px) {
   .mc-page .mc-actions .mc-primaire span { display: none; }

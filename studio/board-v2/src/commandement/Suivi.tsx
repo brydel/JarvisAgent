@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Activity, ArrowUpRight, Check, ChevronDown, ChevronRight, CircleDashed, CircleStop, Clock3, FileText,
-  Layers, ListChecks, MessageCircle, ShieldCheck, Users,
+  Layers, ListChecks, MessageCircle, MessagesSquare, ShieldCheck, Users,
 } from "lucide-react";
 import type { Inspection, Source } from "../api";
 import { Avatar } from "../components/Avatar";
@@ -157,6 +157,10 @@ export function Suivi({ source, carte, board, demandes, relance, avertir, sansEx
         {description && <p>{description}</p>}
         <div className="mc-outils">
           <button onClick={() => aller("board", { carte: carte.id })}><Layers/>Voir sur le Board<ArrowUpRight/></button>
+          <button className="mc-discuter" aria-label="En discuter" title="En discuter"
+            onClick={() => aller("conversations", { carte: carte.id, fil: "nouveau" })}>
+            <MessagesSquare aria-hidden/><span>En discuter</span>
+          </button>
           {etat === "OPEN" && carte.type === "mission" &&
             <button className="mc-stop" aria-label="Annuler la mission" title="Annuler la mission"
               onClick={() => ouvrir({ type: "annuler" })}><CircleStop/></button>}

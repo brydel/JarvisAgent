@@ -30,10 +30,10 @@ La commande `jarvis mission studio` ouvre l’accueil de Roseline dans la sessio
 
 ## Navigation dans Roseline
 
-**Board**, **Missions** et **Fichiers** sont accessibles depuis la même barre. Le menu « Autres sections » ouvre aussi l’accueil, les agents, les références, le journal des sessions, l’activité et la configuration. La signature Roseline ramène à « Mes projets ».
+**Board**, **Missions**, **Conversations** et **Fichiers** sont accessibles depuis la même barre. Le menu « Autres sections » ouvre aussi l’accueil, les agents, les références, le journal des sessions, l’activité et la configuration. La signature Roseline ramène à « Mes projets ».
 
 - Le nom du projet ouvre un sélecteur avec recherche, navigation par flèches et création d’un Board vide. La première carte l’inscrit dans la liste des projets locaux.
-- Les changements de section conservent en mémoire la sélection et les filtres du Board ainsi que les cibles ouvertes dans Missions et Fichiers. Changer de projet réinitialise ces raccourcis. Les boutons Précédent et Suivant du navigateur relisent l’adresse.
+- Les changements de section conservent en mémoire la sélection et les filtres du Board ainsi que les cibles ouvertes dans Missions, Conversations et Fichiers. Changer de projet réinitialise ces raccourcis. Les boutons Précédent et Suivant du navigateur relisent l’adresse.
 - Fichiers relie plusieurs projets. La destination de l’import est indiquée près du bouton d’ajout. Le journal est aussi accessible directement avec `?vue=fichiers&journal=1`.
 - La cloche et l’aperçu du Board montrent les demandes reliées aux cartes mission du projet actif. Cliquer sur une demande ouvre sa carte. Seuls les boutons du panneau de détails envoient la décision. Le serveur reste responsable des autorisations.
 - Sur le Board, `/` ou `Ctrl/Cmd + F` active la recherche et `Ctrl/Cmd + K` ouvre la palette. Dans les autres sections équipées d’une recherche, `Ctrl/Cmd + K` active le champ. Échap ferme les menus et rend le focus au bouton.
@@ -83,6 +83,18 @@ Ouvre **Missions** dans la barre de navigation, ou **Suivre la mission** depuis 
 La vue réutilise le flux du projet et les lectures ciblées du Board. Elle demande l’inspection d’une mission présente dans ce projet uniquement. Le serveur authentifie la session et limite les données à l’organisation. Un projet reste une subdivision du Board et ne remplace pas les droits de l’organisation.
 
 Le champ facultatif `equipe` de `POST /api/v2/missions` accepte les clés `recherche`, `conception`, `redaction` et `qualite`. Sans ce champ, le parcours du canevas reste inchangé. Si une réponse est perdue, réessaie dans le même dialogue sans changer le brief pour retrouver la mission créée. Les tests `npx playwright test commandement.spec.ts journal-memoire.spec.ts` vérifient le parcours avec un exécutant factice, sans contacter de fournisseur externe.
+
+## Conversations par projet
+
+Ouvre **Conversations** (« Discuter » sur écran étroit) ou sélectionne **En discuter** dans la fiche d’une carte ou depuis une mission. La [démo autonome](/v2/?demo=1&vue=conversations) utilise des réponses fictives en mémoire. Le rechargement efface tes essais.
+
+- **@** choisit un seul rôle parmi Recherche, Conception, Rédaction et Qualité. Utilise les flèches puis Entrée pour le sélectionner. Sur ordinateur, Entrée envoie et Maj + Entrée ajoute une ligne.
+- **Joindre une carte** accepte jusqu’à quatre cartes du projet. **Contexte et réglages** permet de modifier les titres et extraits, de choisir le fournisseur et de désactiver l’historique. Par défaut, jusqu’à quatre échanges aboutis du fil accompagnent la question. Les extraits des anciennes cartes ne sont pas joints de nouveau. Une réponse antérieure peut en citer des passages. Vérifie l’aperçu avant de changer de fournisseur.
+- L’envoi crée une analyse documentaire L1 sans outils. Le fournisseur peut la facturer, y compris lors de tentatives supplémentaires. Un exécutant actif est nécessaire pour obtenir une réponse. Si la connexion s’interrompt, renvoie le message inchangé dans le même formulaire pour retrouver le reçu. Le fil charge les vingt derniers échanges puis les précédents à la demande. La recherche filtre les titres des cent fils récents et du fil sélectionné.
+- **Créer une tâche** et **Retenir une décision** ouvrent un texte à relire avant confirmation. Un échange peut produire une tâche manuelle et une décision. Les deux restent liées à leur conversation. La fiche permet de terminer ou rouvrir la tâche. Retirer la carte du Board conserve le fil et l’historique de conversion. Ces actions ne lancent aucun agent. Pour réutiliser une décision dans un autre fil, joins sa carte.
+- Les trois routes du Studio utilisent la session authentifiée. `GET /api/v2/conversations` lit un projet et un fil. Les deux écritures `POST /api/v2/conversations` et `POST /api/v2/conversations/carte` utilisent un identifiant d’opération. Le projet délimite les conversations dans l’organisation. Les droits d’accès demeurent ceux de l’organisation.
+
+SQLite ajoute les tables au démarrage. Pour PostgreSQL, appliquer le schéma avec `cd services/controle_pg && python3 -m controle_pg preparer` avant la mise à jour du serveur. Les scénarios `npx playwright test conversations.spec.ts` utilisent la démo et un exécutant factice local.
 
 ## Autres vues
 

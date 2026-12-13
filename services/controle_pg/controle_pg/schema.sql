@@ -169,6 +169,21 @@ CREATE TABLE IF NOT EXISTS board_versions_texte (
     version INTEGER NOT NULL, cree DOUBLE PRECISION NOT NULL, contenu TEXT NOT NULL,
     PRIMARY KEY (tenant_id, objet_id, version));
 
+-- Une question est liée à une analyse précise. Seules les promotions explicites créent des cartes.
+CREATE TABLE IF NOT EXISTS conversation_fils (
+    id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES organisations(id), espace TEXT NOT NULL,
+    titre TEXT NOT NULL, maj DOUBLE PRECISION NOT NULL, UNIQUE (tenant_id, espace, id));
+CREATE INDEX IF NOT EXISTS conversation_fils_activite ON conversation_fils (tenant_id, espace, maj DESC, id DESC);
+CREATE TABLE IF NOT EXISTS conversation_tours (
+    id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, espace TEXT NOT NULL, fil TEXT NOT NULL,
+    mission_id TEXT NOT NULL UNIQUE REFERENCES missions(id), analyse_id TEXT NOT NULL UNIQUE REFERENCES taches(id),
+    question TEXT NOT NULL, role TEXT NOT NULL, sources TEXT NOT NULL, cree DOUBLE PRECISION NOT NULL,
+    tache_id TEXT REFERENCES board_objets(id), decision_id TEXT REFERENCES board_objets(id),
+    FOREIGN KEY (tenant_id, espace, fil) REFERENCES conversation_fils(tenant_id, espace, id));
+CREATE INDEX IF NOT EXISTS conversation_tours_fil ON conversation_tours (tenant_id, espace, fil, cree DESC, id DESC);
+CREATE INDEX IF NOT EXISTS conversation_tours_tache ON conversation_tours (tenant_id, espace, tache_id)
+    WHERE tache_id IS NOT NULL;
+
 INSERT INTO meta VALUES ('schema_version', '4') ON CONFLICT (cle) DO UPDATE SET valeur = excluded.valeur;
 
 -- --- RLS : une politique par table, sur le tenant du contexte ---------------------------------------------------
@@ -179,7 +194,7 @@ BEGIN
                            'approbations', 'artefacts', 'board_objets', 'evenements', 'adhesions',
                            'board_liens', 'board_assets', 'board_commentaires', 'effets_outbox', 'effets_inbox',
                            'board_references', 'board_reference_fragments', 'board_reference_fichiers',
-                           'board_relectures', 'board_versions_texte'] LOOP
+                           'board_relectures', 'board_versions_texte', 'conversation_fils', 'conversation_tours'] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('DROP POLICY IF EXISTS par_tenant ON %I', t);
     EXECUTE format('CREATE POLICY par_tenant ON %I USING (tenant_id = current_setting(''jarvis.tenant_id'', true)) '

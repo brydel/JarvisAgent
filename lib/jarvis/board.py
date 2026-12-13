@@ -391,6 +391,11 @@ def mettre_a_jour(tenant_id: str, objet_id: str, champs: dict, *, version: int |
             nouvelle = json.loads(propres["meta"])
             nouvelle.pop("brief_initial", None)
             nouvelle.update({k: ancienne[k] for k in CLES_CHEF if k in ancienne})
+            if o["verrouille"] and o["type"] == "tache" and ancienne.get("statut") != nouvelle.get("statut"):
+                # La provenance inscrite dans la discussion fait foi, même si le client remplace les métadonnées.
+                if c.execute("SELECT 1 FROM conversation_tours WHERE tenant_id=? AND espace=? AND tache_id=?",
+                             (tenant_id, o["espace"], objet_id)).fetchone():
+                    raise MissionError("verrouille", "Déverrouillez la tâche avant de changer son statut.")
             erreur = board_tableau.verifier(o["type"], nouvelle)  # formes, traits, flèches : apparence bornée
             if erreur:
                 raise MissionError("board", erreur)

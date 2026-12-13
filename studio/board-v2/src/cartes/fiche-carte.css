@@ -32,6 +32,7 @@
 }
 .rc-fiche .rc-actions { gap: 7px; justify-content: flex-end; }
 .rc-entete .rc-actions { margin-left: auto; }
+.rc-entete .rc-discuter { border-color: transparent; }
 .rc-embleme, .rc-glyphe {
   display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 12px;
   border: 1px solid color-mix(in srgb, currentColor 15%, transparent); background: color-mix(in srgb, currentColor 8%, transparent);
@@ -64,6 +65,12 @@
 .rc-page { grid-row: 1/3; padding: 27px clamp(26px, 4.2vw, 52px) 19px; border-right: 1px solid var(--rl-filet); }
 .rc-infos { min-height: 34px; font-size: 13px; flex: none; }
 .rc-infos .rc-lien { margin-left: auto; }
+.rc-statut-tache {
+  white-space: nowrap; padding: 2px 9px; border-radius: 14px; font-weight: 550;
+  color: var(--rl-texte); background: var(--rl-voile); border: 1px solid var(--rl-filet);
+}
+.rc-statut-tache[data-terminee=true] { color: var(--text-success); }
+.rc-memoire .rc-origine { min-height: 42px; margin-top: 4px; }
 .rc-page h2 {
   font: 440 clamp(32px, 3.2vw, 45px)/1.1 var(--font-serif); letter-spacing: -.026em;
   overflow-wrap: anywhere; margin: 16px 0 24px; padding-top: 4px; outline: none;
@@ -85,6 +92,10 @@
 .rc-etiquettes span { background: var(--rl-voile); color: var(--rl-texte); font-size: 13px; padding: 4px 10px; border-radius: 10px; }
 .rc-pied { margin: 18px -5px 0; padding-top: 13px; border-top: 1px solid var(--rl-filet); justify-content: space-between; }
 .rc-pied button { color: var(--rl-discret); }
+.rc-pied .rc-terminer {
+  background: color-mix(in srgb, var(--rl-glace) 8%, transparent);
+  color: var(--rl-glace); min-height: 40px; font-weight: 550;
+}
 .rc-onglets { display: flex; padding: 4px; border-radius: 22px; background: var(--rl-champ); border: 1px solid var(--rl-filet); margin: 20px 18px 4px; }
 .rc-onglets button { font-size: 13px; flex: auto; gap: 6px; min-height: 33px; border-radius: 18px; }
 .rc-onglets button[aria-selected=true] { color: var(--rl-titre); background: var(--surface-more); box-shadow: inset 0 0 0 1px var(--rl-bord), 0 2px 5px var(--rl-voile); }
@@ -171,10 +182,16 @@
   .rc-type:has(+ .rc-titre-mobile) { display: none; }
   .rc-titre-mobile { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .rc-entete { gap: 6px; padding: 12px; }
+  .rc-entete .rc-actions .rc-discuter { width: 44px; min-height: 44px; padding: 0; }
+  .rc-discuter span { display: none; }
+  .rc-discuter svg { width: 19px; height: 19px; }
+  .rc-memoire .rc-origine, .rc-pied .rc-terminer { min-height: 44px; }
   .rc-grille { display: flex; flex-direction: column; }
   .rc-onglets { order: -1; flex: none; margin: 12px 14px 4px; }
   .rc-onglets button { min-height: 37px; }
   .rc-page { border: none; padding: 8px 20px 10px; max-height: 52%; flex-shrink: 1; }
+  .rc-page:has(.rc-statut-tache) { max-height: 60%; overflow-y: auto; }
+  .rc-page:has(.rc-statut-tache) .rc-lecture { min-height: 54px; }
   .rc-page h2 { font-size: 30px; margin: 7px 0 12px; }
   .rc-pied { margin-top: 12px; padding-top: 4px; gap: 1px; }
   .rc-texte { font-size: 16px; }
@@ -195,6 +212,8 @@
   .rc-entete .rc-actions { gap: 1px; }
   .rc-entete .rc-bouton { padding: 0 12px; }
   .rc-entete .rc-type { overflow: hidden; text-overflow: ellipsis; }
+  .rc-entete .rc-rond + .rc-embleme { display: none; }
+  .rc-infos:has(.rc-statut-tache) { gap: 6px; flex-wrap: wrap; }
   .rc-onglets button { font-size: 13px; gap: 4px; }
   .rc-lien { font-size: 13px; padding-inline: 4px; }
   .rc-embleme { width: 32px; height: 32px; }
@@ -202,10 +221,14 @@
   .rc-fiche .rc-onglets svg,.rc-enregistrer .rc-aide { display: none; }
   .rc-restaurer .rc-bouton { font-size: 13px; min-height: 39px; }
 }
+@media (max-width: 440px) {
+  .rc-entete .rc-accent svg { display: none; }
+}
 @media (max-width: 370px) {
   .rc-demo { display: none; }
   .rc-onglets { margin-inline: 8px; }
   .rc-pied button { font-size: 12px; }
+  .rc-pied .rc-terminer { padding-inline: 10px; }
   .rc-aside { padding-inline: 10px; }
 }
 @media (max-height: 545px) {

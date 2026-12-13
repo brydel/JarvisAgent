@@ -1,9 +1,10 @@
 import { memo } from "react";
 import type { Node, NodeProps } from "@xyflow/react";
-import { ClipboardList, GitBranch, Loader, Wrench } from "lucide-react";
+import { Circle, CircleCheck, ClipboardList, GitBranch, Loader, MessagesSquare, Wrench } from "lucide-react";
 import type { DonneesNoeud } from "../types";
+import { origineConversation } from "../cartes/conversation";
 import { Avatar } from "../components/Avatar";
-import { CardShell } from "./CardShell";
+import { CardShell, MenuCarte } from "./CardShell";
 
 type P = NodeProps<Node<DonneesNoeud>>;
 type Element = { issue: string; role: string; agent: string; modele: string; desc: string; lance: boolean };
@@ -46,9 +47,27 @@ function depuis(ts: unknown): string {
   return s <= 0 ? "" : s < 3600 ? `${Math.max(1, Math.floor(s / 60))} min` : `${Math.floor(s / 3600)} h`;
 }
 
-/** Une tâche confiée à un agent de code : qui (rôle, modèle), sur quoi (issue, worktree), où il en est. */
+/** Une tâche tirée d’une conversation reste manuelle. Les tâches d’agents gardent leur suivi détaillé. */
 export const TacheNode = memo(function TacheNode({ data, selected }: P) {
   const o = data.objet;
+  const origine = origineConversation(o);
+  if (origine?.nature === "tache") {
+    const terminee = origine.statut === "terminé";
+    const Etat = terminee ? CircleCheck : Circle;
+    return <CardShell objet={o} selected={selected} sources={data.sources} classe="c-tache c-tache-conversation" entete={false}>
+      <div className="contenu">
+        <div className="ligne1">
+          <span className="etiquette-type"><MessagesSquare size={19} aria-hidden/>Tâche</span>
+          <span className={terminee ? "statut-pill reussie" : "statut-pill"}>
+            <Etat size={17} aria-hidden/>{terminee ? "Terminée" : "À faire"}
+          </span>
+          <MenuCarte objet={o}/>
+        </div>
+        <h3>{o.meta.titre || "Tâche"}</h3>
+        {o.contenu && <p className="meta-carte">{o.contenu}</p>}
+      </div>
+    </CardShell>;
+  }
   const m = o.meta as Record<string, unknown>;
   const actif = Boolean(m.actif);
   const statut = String(m.statut ?? "");

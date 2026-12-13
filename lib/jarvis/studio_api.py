@@ -44,6 +44,7 @@ DOSSIER = Path(__file__).resolve().parent
 COOKIE = "jarvis_studio"
 SESSION_S = 12 * 3600
 CORPS_MAX = 60_000
+CORPS_DISCUSSION_MAX = 100_000  # question, quatre extraits et contexte explicite, caractères JSON échappés compris
 CORPS_TEXTE_MAX = 50_000 * 6 + 512  # texte JSON échappé (\uXXXX), nom du projet et enveloppe
 ROUTE_TEXTE = re.compile(r"/api/v2/objets/(BO-[0-9a-f]{12})/(texte|restaurer-version)")
 HOTES_LOCAUX = ("localhost", "127.0.0.1", "::1")
@@ -310,6 +311,13 @@ class Handler(BaseHTTPRequestHandler):
                                               objets=ids, liens=liens), "reglages": missions.reglages_board(org)})
             elif route == "/api/v2/espaces":
                 self._json(200, {"espaces": board.espaces(org)})
+            elif route == "/api/v2/conversations":
+                from . import conversations
+                params = parse_qs(url.query, keep_blank_values=True)
+                if (not {"espace"} <= set(params) <= {"espace", "fil", "avant"}
+                        or any(len(v) != 1 for v in params.values())):
+                    raise ValueError
+                self._json(200, conversations.lire(org, **{k: v[0] for k, v in params.items()}))
             elif route == "/api/v2/relectures":
                 from . import board_relectures
                 self._json(200, {"relectures": board_relectures.file(
@@ -546,6 +554,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         texte = ROUTE_TEXTE.fullmatch(route)
         limite = CORPS_TEXTE_MAX if texte and texte.group(2) == "texte" else CORPS_MAX
+        if route == "/api/v2/conversations":
+            limite = CORPS_DISCUSSION_MAX
         corps = self._corps(limite)
         if corps is None:
             self._erreur(400, f"Corps JSON attendu ({limite:,} octets au plus).".replace(",", " "))
@@ -607,7 +617,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._erreur(503, str(exc))
                 return
             conflits = ("approbation", "transition", "conflit", "verrouille", "concurrence", "bloquee", "cycle")
-            if route == "/api/v2/missions":
+            if route in ("/api/v2/missions", "/api/v2/conversations", "/api/v2/conversations/carte"):
                 conflits += ("idempotence",)
             self._erreur(404 if exc.code == "inconnue" else 403 if exc.code == "interdit" else 409 if exc.code in conflits else 400, str(exc))
 
@@ -732,6 +742,12 @@ class Handler(BaseHTTPRequestHandler):
             self._apercu(org, str(corps.get("url") or ""))
         elif route == "/api/v2/missions":
             self._json(201, board.creer_mission(org, corps))
+        elif route == "/api/v2/conversations":
+            from . import conversations
+            self._json(201, conversations.creer(org, corps))
+        elif route == "/api/v2/conversations/carte":
+            from . import conversations_cartes
+            self._json(201, conversations_cartes.creer(org, corps))
         else:
             self._erreur(404, "Route inconnue.")
 

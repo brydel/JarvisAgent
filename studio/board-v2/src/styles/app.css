@@ -581,6 +581,16 @@ p.meta-carte { margin: 0; }
 .elements-plan small { grid-column: 1 / -1; font-size: 15px; color: var(--text-secondary); }
 .elements-plan .modele, .agent-tache .modele { color: var(--text-muted); font: 400 15px/20px var(--font-mono); }
 .c-tache.active { border-color: var(--border-strong); }
+.c-tache-conversation .contenu {
+  grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr);
+  gap: 10px; min-height: 0; height: 100%; overflow-wrap: anywhere;
+}
+.c-tache-conversation .statut-pill { gap: 6px; }
+.c-tache-conversation .statut-pill.reussie { color: var(--text-success); }
+.c-tache-conversation :is(h3, .meta-carte) {
+  display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}
+.c-tache-conversation .meta-carte { white-space: pre-line; -webkit-line-clamp: 5; }
 .agent-tache { display: flex; gap: 12px; align-items: center; }
 .agent-tache > div { display: grid; gap: 4px; min-width: 0; }
 .agent-tache b { font-weight: 500; }
