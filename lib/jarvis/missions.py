@@ -1125,6 +1125,12 @@ CONTEXTUALISABLES = ("note", "texte", "lien", "image", "capture", "pdf", "docume
 SANS_CONTENU = ("mission", "agents", "dossier", "plan", "tache", "image", "audio", "video", "pdf", "document", "capture",
                 *board_tableau.TYPES)
 PRIORITES = ("", "P1", "P2", "P3")
+# Création sur le Board V2 uniquement. Une carte déjà enregistrée conserve sa géométrie.
+TAILLES_BOARD = {
+    "mission": (370, 224), "agents": (308, 224), "note": (336, 222), "lien": (316, 182),
+    "image": (332, 192), "capture": (332, 192), "pdf": (298, 178), "document": (300, 152),
+    "audio": (352, 154), "video": (310, 164), "dossier": (312, 132),
+}
 
 
 def valider_meta_tableau(type_: str, meta: dict | None) -> None:
@@ -1441,14 +1447,15 @@ def decider_proposition(tenant_id: str, objet_id: str, index: int, decision: str
                 cle = f"proposition:{objet_id}:{meta.get('jarvis_mission', objet_id)}:{index}"
                 m = _creer_mission(c, tenant_id, f"Préparer : {p['titre']}"[:500], [spec],
                                    source="board-proposition", demandeur=par, cle_idempotence=cle, now=now)
-                x, y = place_libre(c, tenant_id, o["espace"], o["x"] + (o["largeur"] or 400) + 120, o["y"], 452, 362)
+                taille = TAILLES_BOARD["mission"]
+                x, y = place_libre(c, tenant_id, o["espace"], o["x"] + (o["largeur"] or 400) + 120, o["y"], *taille)
                 oid, lid = _id("BO"), _id("BL")
                 z = (c.execute("SELECT COALESCE(MAX(z), 0) AS z FROM board_objets WHERE tenant_id=? AND espace=?",
                                (tenant_id, o["espace"])).fetchone()["z"] or 0) + 1
                 carte_meta = {"description": str(p.get("pourquoi", ""))[:400], "proposition_de": objet_id}
                 c.execute("INSERT INTO board_objets (id, tenant_id, espace, type, contenu, x, y, auteur, cree, largeur, "
                           "hauteur, z, priorite, meta, mission_id, maj) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                          (oid, tenant_id, o["espace"], "mission", "", x, y, "jarvis", now, 452, 362, z,
+                          (oid, tenant_id, o["espace"], "mission", "", x, y, "jarvis", now, *taille, z,
                            o["priorite"] or "", json.dumps(carte_meta, ensure_ascii=False), m["mission_id"], now))
                 _evenement(c, tenant_id, "board_objet", now=now, objet_id=oid, type="mission", espace=o["espace"], version=1)
                 c.execute("INSERT INTO board_liens (id, tenant_id, espace, source_id, cible_id, libelle, style, cree, maj, auteur) "
@@ -1596,10 +1603,11 @@ def _poser_livrable(c, t, contenu: str, now: float) -> str | None:
     meta = {"titre": f"{titre} — {(m['objectif'] if m else '')[:70]}", "livrable_de": t["mission_id"]}
     if role:
         meta["tache_livrable"] = t["id"]
-    x, y = place_libre(c, t["tenant_id"], carte["espace"], carte["x"], carte["y"] + (carte["hauteur"] or 362) + 90, 452, 380)
+    taille = TAILLES_BOARD["note"]
+    x, y = place_libre(c, t["tenant_id"], carte["espace"], carte["x"], carte["y"] + (carte["hauteur"] or 362) + 90, *taille)
     c.execute("INSERT INTO board_objets (id, tenant_id, espace, type, contenu, x, y, auteur, cree, largeur, hauteur, "
               "z, priorite, meta, asset_id, mission_id, maj) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-              (oid, t["tenant_id"], carte["espace"], "note", contenu[:50_000], x, y, "jarvis", now, 452, 380, z,
+              (oid, t["tenant_id"], carte["espace"], "note", contenu[:50_000], x, y, "jarvis", now, *taille, z,
                carte["priorite"] or "",
                json.dumps(meta, ensure_ascii=False), None, None, now))
     c.execute("INSERT INTO board_liens (id, tenant_id, espace, source_id, cible_id, libelle, style, cree, maj, auteur) "

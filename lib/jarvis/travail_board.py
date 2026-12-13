@@ -222,7 +222,8 @@ def synchroniser(agents_vus: list[dict] | None = None, *, now: float | None = No
             from . import board
             board.supprimer(tenant, [existe["id"]], par="jarvis:chef", restaurer=True, now=now)
         oid = _carte(tenant, projet, f"equipe:{projet}", "agents", {
-            "titre": f"Équipe {projet}", "membres": membres[:8], "actifs": len(actifs)}, taille=(360, 360), now=now)
+            "titre": f"Équipe {projet}", "membres": membres[:8], "actifs": len(actifs)},
+            taille=missions.TAILLES_BOARD["agents"], now=now)
         if oid:
             bilan["equipes"] += 1
             for a in vivants:  # l'équipe est reliée aux tâches sur lesquelles elle travaille en ce moment

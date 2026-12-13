@@ -55,7 +55,7 @@ def creer(tenant_id: str, corps: dict) -> dict:
                     "nature": nature, "titre": titre.strip()}
             if tache:
                 meta["statut"] = "à faire"
-            largeur, hauteur = (400, 260) if tache else (408, 391)
+            largeur, hauteur = (332, 186) if tache else missions.TAILLES_BOARD["note"]
             px, py = missions.place_libre(c, tenant_id, espace, x, y, largeur, hauteur)
             # Seul le texte validé dans le formulaire est déposé, sans lancer d'analyse ni de mission.
             oid = missions._inserer_objet(c, tenant_id, espace, "tache" if tache else "note", contenu, auteur="studio",

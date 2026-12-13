@@ -556,8 +556,10 @@ class ChefTest(Base):
         self.assertEqual((p["statut"], p["par"]), ("lancee", "jarvis:auto"))
         carte = next(o for o in etat["objets"] if o["type"] == "mission" and o["mission_id"] == p["mission_id"])
         self.assertEqual(carte["mission"]["statut"], "SUCCEEDED")
+        self.assertEqual((carte["largeur"], carte["hauteur"]), (370, 224))
         # 3) son livrable est une carte reliée à la mission, qui ne relance aucune analyse
         livrable = next(o for o in etat["objets"] if o["meta"].get("livrable_de") == p["mission_id"])
+        self.assertEqual((livrable["largeur"], livrable["hauteur"]), (336, 222))
         self.assertIsNone(livrable["mission_id"])
         self.assertIn("## Livrable", livrable["contenu"])
         self.assertTrue(any(l["source_id"] == carte["id"] and l["cible_id"] == livrable["id"] and l["auteur"] == "jarvis"
@@ -905,7 +907,7 @@ class ApiV2Test(test_studio.StudioTest):
         carte, = self.req("GET", "/api/v2/board?espace=Caf%C3%A9")[1]["objets"]
         self.assertEqual((carte["id"], carte["type"], carte["meta"]["titre"], carte["contenu"]),
                          (reponse["objet_id"], "note", "Brief du projet", corps["brief"]))
-        self.assertEqual((carte["x"], carte["y"], carte["largeur"], carte["hauteur"]), (180, 160, 420, 320))
+        self.assertEqual((carte["x"], carte["y"], carte["largeur"], carte["hauteur"]), (180, 160, 336, 222))
         self.assertIsNone(carte["mission_id"])
         self.assertEqual(mi.missions(self.org), [])
 
@@ -1067,12 +1069,31 @@ class ApiV2Test(test_studio.StudioTest):
         self.assertEqual(self.req("POST", "/api/v2/objets/supprimer", {"ids": [ids[0]], "restaurer": True})[1]["n"], 1)
         self.assertEqual(len(self.req("GET", "/api/v2/board")[1]["liens"]), 1)
 
+    def test_creation_objets_ne_complete_que_les_dimensions_absentes(self):
+        self.connecter()
+        tailles = {"mission": (370, 224), "agents": (308, 224), "note": (336, 222), "lien": (316, 182),
+                   "image": (332, 192), "capture": (332, 192), "pdf": (298, 178), "document": (300, 152),
+                   "audio": (352, 154), "video": (310, 164), "dossier": (312, 132), "plan": (0, 0), "tache": (0, 0)}
+        cas = [(type_, {}, taille) for type_, taille in tailles.items()]
+        cas.extend([("note", {"largeur": 411}, (411, 222)), ("image", {"hauteur": 271}, (332, 271)),
+                    ("note", {"largeur": 408, "hauteur": 320}, (408, 320)),
+                    ("note", {"largeur": 0, "hauteur": 0}, (0, 0))])
+        attendus = {}
+        for type_, dimensions, taille in cas:
+            corps = {"type": type_, "contenu": "Carte", "analyser": False, "x": -12.5, "y": 17, **dimensions}
+            code, recu, _ = self.req("POST", "/api/v2/objets", corps)
+            self.assertEqual(code, 201, recu)
+            attendus[recu["objet_id"]] = (type_, -12.5, 17, *taille)
+        objets = self.req("GET", "/api/v2/board")[1]["objets"]
+        self.assertEqual({o["id"]: (o["type"], o["x"], o["y"], o["largeur"], o["hauteur"]) for o in objets}, attendus)
+
     def test_lancer_une_mission_cree_mission_reelle_et_carte(self):
         self.connecter()
         code, r, _ = self.req("POST", "/api/v2/missions", {"objectif": "Préparer le lancement du site", "x": 100})
         self.assertEqual(code, 201)
         o = self.req("GET", "/api/v2/board")[1]["objets"][0]
         self.assertEqual((o["type"], o["mission_id"], o["mission"]["total"]), ("mission", r["mission_id"], 1))
+        self.assertEqual((o["x"], o["y"], o["largeur"], o["hauteur"]), (100, 0, 370, 224))
         self.assertEqual(o["mission"]["taches"][0]["niveau"], "L1")
 
     def test_lancer_une_mission_avec_contexte_fournisseur_et_priorite(self):

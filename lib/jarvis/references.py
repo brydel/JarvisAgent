@@ -851,13 +851,14 @@ def poser_sur_board(tenant_id: str, reference_id: str, *, espace: str = "accueil
             "url": r["url"], "collection": r["collection"], "palette": [p["hex"] for p in r["palette"][:6]]}
     vue = r["fichiers"].get("bureau_vue")
     espace = board.nom_espace(espace)
+    largeur, hauteur = missions.TAILLES_BOARD["capture" if vue else "note"]
     with missions.transaction(tenant_id) as c:
-        px, py = missions.place_libre(c, tenant_id, espace, float(x), float(y), 420, 320)
+        px, py = missions.place_libre(c, tenant_id, espace, float(x), float(y), largeur, hauteur)
     if vue:
         o = missions.board_ajouter(tenant_id, espace, "capture", r["url"] or r["titre"], auteur=auteur, x=px, y=py,
-                                   largeur=420, hauteur=320, meta=meta, asset_id=vue["asset_id"], analyser=False)
+                                   largeur=largeur, hauteur=hauteur, meta=meta, asset_id=vue["asset_id"], analyser=False)
     else:
         resume = "\n\n".join(s["extrait"] for s in r["sections"][:3])[:1500] or r["titre"]
-        o = missions.board_ajouter(tenant_id, espace, "note", resume, auteur=auteur, x=px, y=py, largeur=408, hauteur=320,
-                                   meta=meta, analyser=False)
+        o = missions.board_ajouter(tenant_id, espace, "note", resume, auteur=auteur, x=px, y=py, largeur=largeur,
+                                   hauteur=hauteur, meta=meta, analyser=False)
     return {"objet_id": o["objet_id"], "espace": espace, "reference_id": reference_id}
