@@ -429,13 +429,13 @@ def _evenement(c: sqlite3.Connection, tenant_id: str, type_: str, *, mission_id:
 
 
 def _transition(c: sqlite3.Connection, tache: sqlite3.Row | dict, vers: str, *, now: float, raison: str = "",
-                factice: bool = False, **champs) -> None:
+                factice: bool = False, clore: bool = True, **champs) -> None:
     de = tache["statut"]
     if vers not in TRANSITIONS[de]:
         raise TransitionInterdite(de, vers)
     sets = ["statut=?", "maj=?", "raison=?"] + [f"{k}=?" for k in champs]
-    n = c.execute(f"UPDATE taches SET {', '.join(sets)} WHERE id=? AND statut=?",
-                  (vers, now, raison, *champs.values(), tache["id"], de)).rowcount
+    n = c.execute(f"UPDATE taches SET {', '.join(sets)} WHERE id=? AND tenant_id=? AND statut=?",
+                  (vers, now, raison, *champs.values(), tache["id"], tache["tenant_id"], de)).rowcount
     if n != 1:  # un autre processus a changé la tâche entre la lecture et l'écriture : on n'écrase rien
         raise MissionError("concurrence", f"la tâche {tache['id']} n'est plus {de}")
     tentative = champs.get("tentative_id") or (tache["tentative_id"] if de in (LEASED, RUNNING, REVIEW) else None)
@@ -444,19 +444,29 @@ def _transition(c: sqlite3.Connection, tache: sqlite3.Row | dict, vers: str, *, 
                **({"factice": True} if factice else {}))
     if vers in TERMINAUX:
         # une demande d'approbation pour une tâche terminée (annulée, expirée) ne doit plus pouvoir être accordée
-        c.execute("UPDATE approbations SET statut='caduque', decide=? WHERE tache_id=? AND statut='en_attente'",
-                  (now, tache["id"]))
-        _clore_mission_si_finie(c, tache["tenant_id"], tache["mission_id"], now)
+        c.execute("UPDATE approbations SET statut='caduque', decide=? "
+                  "WHERE tache_id=? AND tenant_id=? AND statut='en_attente'", (now, tache["id"], tache["tenant_id"]))
+        if clore:
+            _clore_mission_si_finie(c, tache["tenant_id"], tache["mission_id"], now)
 
 
 def _clore_mission_si_finie(c: sqlite3.Connection, tenant_id: str, mission_id: str, now: float) -> None:
+    # Deux fins de tâches simultanées doivent relire les statuts à tour de rôle, après le verrou sur la mission.
+    if backend().nom == "postgres":
+        c.execute("SELECT id FROM missions WHERE id=? AND tenant_id=? FOR NO KEY UPDATE",
+                  (mission_id, tenant_id)).fetchone()
     statuts = [r["statut"] for r in c.execute("SELECT statut FROM taches WHERE mission_id=? AND tenant_id=?",
                                               (mission_id, tenant_id))]
     if not statuts or any(s not in TERMINAUX for s in statuts):
         return
-    final = SUCCEEDED if all(s == SUCCEEDED for s in statuts) else (
-        CANCELLED if all(s == CANCELLED for s in statuts) else FAILED)
-    c.execute("UPDATE missions SET statut=?, maj=? WHERE id=? AND tenant_id=?", (final, now, mission_id, tenant_id))
+    # Annuler les tâches restantes conserve les réussites acquises. Un échec ou une expiration garde la priorité.
+    if FAILED in statuts or EXPIRED in statuts:
+        final = FAILED
+    else:
+        final = CANCELLED if CANCELLED in statuts else SUCCEEDED
+    if c.execute("UPDATE missions SET statut=?, maj=? WHERE id=? AND tenant_id=? AND statut='OPEN'",
+                 (final, now, mission_id, tenant_id)).rowcount != 1:
+        return
     _evenement(c, tenant_id, "mission_etat", mission_id=mission_id, now=now, vers=final)
     # relations « dépend de » du Board : les cartes qui attendaient cette mission sont débloquées (ou apprennent
     # qu'elle a échoué) — événement board_debloquee / board_dependance, dans la même transaction
@@ -590,6 +600,15 @@ def _valider_spec(spec: dict) -> dict:
     travail = spec.get("travail", {})
     if not isinstance(travail, dict):
         raise MissionError("spec", "travail : objet attendu")
+    if "role_documentaire" in travail:
+        # Une tâche transmise directement au moteur doit aussi produire un contrat valide dès sa mise en file.
+        from . import specifications
+        if niveau != "L1" or capacites != ["analyse"] or "type" in travail:
+            raise MissionError("spec", "Un rôle documentaire exige une analyse L1 sans outil.")
+        try:
+            specifications.role_equipe({"type": spec.get("type"), **travail})
+        except ValueError as exc:
+            raise MissionError("spec", str(exc)) from exc
     delai = int(spec.get("delai_s", 600))
     if not 1 <= delai <= 24 * 3600:
         raise MissionError("spec", "délai hors bornes (1 s à 24 h)")
@@ -695,27 +714,58 @@ def decider_approbation(tenant_id: str, approbation_id: str, accord: bool, *, ac
             raise MissionError("approbation", f"approbation déjà {ap['statut']}")
         if ap["demandeur"] == acteur:
             raise MissionError("approbation", "le demandeur ne peut pas approuver sa propre demande")
-        tache = c.execute("SELECT * FROM taches WHERE id=?", (ap["tache_id"],)).fetchone()
+        # Même ordre de verrouillage que l'annulation : tâche, puis approbation.
+        verrou = " FOR UPDATE" if backend().nom == "postgres" else ""
+        tache = c.execute("SELECT * FROM taches WHERE id=? AND tenant_id=?" + verrou,
+                          (ap["tache_id"], tenant_id)).fetchone()
+        if tache is None or tache["statut"] != WAITING_APPROVAL:
+            raise MissionError("approbation", "Cette tâche n'attend plus de décision.")
         if accord and _empreinte(json.loads(tache["travail"])) != ap["empreinte"]:
             raise MissionError("approbation", "le travail a changé depuis la demande : nouvelle approbation requise")
         statut = "accordee" if accord else "refusee"
-        c.execute("UPDATE approbations SET statut=?, decide_par=?, decide=? WHERE id=?",
-                  (statut, acteur, now, approbation_id))
+        if c.execute("UPDATE approbations SET statut=?, decide_par=?, decide=? "
+                     "WHERE id=? AND tenant_id=? AND statut='en_attente'",
+                     (statut, acteur, now, approbation_id, tenant_id)).rowcount != 1:
+            raise MissionError("approbation", "Cette approbation n'est plus en attente.")
         _evenement(c, tenant_id, "approbation", mission_id=tache["mission_id"], tache_id=tache["id"], now=now,
                    approbation_id=approbation_id, decision=statut, par=acteur)
         _transition(c, tache, QUEUED if accord else CANCELLED, now=now, raison=f"approbation {statut} par {acteur}")
         return statut
 
 
-def annuler_mission(tenant_id: str, mission_id: str, *, par: str, now: float | None = None) -> int:
-    now = now or time.time()
-    with transaction(tenant_id) as c:
-        n = 0
-        for t in c.execute("SELECT * FROM taches WHERE mission_id=? AND tenant_id=?", (mission_id, tenant_id)).fetchall():
-            if CANCELLED in TRANSITIONS[t["statut"]]:
-                _transition(c, t, CANCELLED, now=now, raison=f"mission annulée par {par}")
-                n += 1
-        return n
+def annuler_mission(tenant_id: str, mission_id: str, *, par: str, espace: str | None = None,
+                    now: float | None = None) -> int:
+    cle = (mission_id, tenant_id)
+    postgres = backend().nom == "postgres"
+    # Une décision simultanée peut retenir une tâche. Relâcher tout le lot avant chaque attente, puis
+    # revérifier la carte et toutes les tâches dans une nouvelle transaction. SQLite sérialise déjà l'écriture.
+    for delai in (0, 0.005, 0.015, 0.040, 0.080):
+        if delai:
+            time.sleep(delai)
+        with transaction(tenant_id) as c:
+            if espace is not None:
+                verrou = " FOR SHARE" if postgres else ""
+                carte = c.execute("SELECT id FROM board_objets WHERE tenant_id=? AND espace=? AND mission_id=? "
+                                  "AND type='mission' AND supprime=0 ORDER BY id LIMIT 1" + verrou,
+                                  (tenant_id, espace, mission_id)).fetchone()
+                if carte is None:
+                    raise MissionError("inconnue", "Mission introuvable dans ce projet.")
+            taches = c.execute("SELECT * FROM taches WHERE mission_id=? AND tenant_id=? ORDER BY id" +
+                               backend().verrou_file, cle).fetchall()
+            if postgres:
+                total = c.execute("SELECT COUNT(*) AS n FROM taches WHERE mission_id=? AND tenant_id=?", cle).fetchone()
+                if len(taches) != total["n"]:  # SKIP LOCKED : lot incomplet, aucune écriture
+                    continue
+            instant = now or time.time()
+            n = 0
+            for t in taches:
+                if CANCELLED in TRANSITIONS[t["statut"]]:
+                    _transition(c, t, CANCELLED, now=instant, raison=f"mission annulée par {par}", clore=False)
+                    n += 1
+            if n:
+                _clore_mission_si_finie(c, tenant_id, mission_id, instant)
+            return n
+    raise MissionError("concurrence", "Mission en cours de modification, réessayez.")
 
 
 # --- Exécutants : enrôlement et authentification --------------------------------------
@@ -1503,17 +1553,30 @@ def place_libre(c, tenant_id: str, espace: str, x: float, y: float, l: float, h:
 
 
 def _poser_livrable(c, t, contenu: str, now: float) -> str | None:
-    """Le livrable d'une mission présente sur le Board devient une carte, reliée à la carte de mission (une fois)."""
+    """Une carte par tâche de l'équipe documentaire, une seule par mission pour les autres parcours."""
+    from . import specifications
+
     carte = c.execute("SELECT * FROM board_objets WHERE tenant_id=? AND mission_id=? AND type='mission' AND supprime=0 "
                       "ORDER BY cree LIMIT 1", (t["tenant_id"], t["mission_id"])).fetchone()
-    if carte is None or c.execute("SELECT 1 FROM board_objets WHERE tenant_id=? AND espace=? AND meta LIKE ?",
-                                  (t["tenant_id"], carte["espace"], f'%"livrable_de": "{t["mission_id"]}"%')).fetchone():
+    if carte is None:
+        return
+    role = specifications.role_equipe({"type": t["type"], **json.loads(t["travail"])})
+    if role:
+        existe = c.execute("SELECT 1 FROM board_objets WHERE tenant_id=? AND espace=? AND auteur='jarvis' AND meta LIKE ?",
+                           (t["tenant_id"], carte["espace"], f'%"tache_livrable": "{t["id"]}"%')).fetchone()
+    else:
+        existe = c.execute("SELECT 1 FROM board_objets WHERE tenant_id=? AND espace=? AND meta LIKE ?",
+                           (t["tenant_id"], carte["espace"], f'%"livrable_de": "{t["mission_id"]}"%')).fetchone()
+    if existe:
         return
     m = c.execute("SELECT objectif FROM missions WHERE id=? AND tenant_id=?", (t["mission_id"], t["tenant_id"])).fetchone()
     z = (c.execute("SELECT COALESCE(MAX(z), 0) AS z FROM board_objets WHERE tenant_id=? AND espace=?",
                    (t["tenant_id"], carte["espace"])).fetchone()["z"] or 0) + 1
     oid, lid = _id("BO"), _id("BL")
-    meta = {"titre": f"Livrable — {(m['objectif'] if m else '')[:70]}", "livrable_de": t["mission_id"]}
+    titre = specifications.ROLES_EQUIPE[role] if role else "Livrable"
+    meta = {"titre": f"{titre} — {(m['objectif'] if m else '')[:70]}", "livrable_de": t["mission_id"]}
+    if role:
+        meta["tache_livrable"] = t["id"]
     x, y = place_libre(c, t["tenant_id"], carte["espace"], carte["x"], carte["y"] + (carte["hauteur"] or 362) + 90, 452, 380)
     c.execute("INSERT INTO board_objets (id, tenant_id, espace, type, contenu, x, y, auteur, cree, largeur, hauteur, "
               "z, priorite, meta, asset_id, mission_id, maj) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",

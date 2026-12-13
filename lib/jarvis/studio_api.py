@@ -261,6 +261,16 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, journal_memoire.lire(org, q.get("espace", ["accueil"])[0],
                            avant=q.get("avant", [None])[0], limite=int(q.get("limite", ["20"])[0]),
                            nature=q.get("nature", [""])[0]))
+            elif route == "/api/v2/commandement":
+                etat = missions.etat_execution(org)
+                actifs = sum(1 for e in etat["executants"]
+                             if e["actif"] and not e["revoque"] and "analyse" in e["capacites"])
+                try:
+                    plafond = config.settings()["general"]["max_agents"]
+                except (KeyError, TypeError, ValueError, OSError):
+                    plafond = 0
+                self._json(200, {"max_agents": max(0, min(4, plafond)) if type(plafond) is int else 0,
+                                 "arret_urgence": etat["arret_urgence"], "executants_actifs": actifs})
             elif route == "/api/v2/atelier":
                 self._json(200, studio_product.catalogue(org))
             elif m := re.fullmatch(r"/api/v2/atelier/candidats/(RB-[0-9]{4,})", route):
@@ -575,7 +585,11 @@ class Handler(BaseHTTPRequestHandler):
                                                       acteur_type="humain")
                 self._json(200, {"statut": statut})
             elif m := re.match(r"^/api/missions/(MI-[0-9a-f]{12})/annuler$", route):
-                self._json(200, {"annulees": missions.annuler_mission(org, m.group(1), par="studio:humain")})
+                espace = corps.get("espace")
+                if "espace" in corps and (not isinstance(espace, str) or board.nom_espace(espace) != espace):
+                    raise ValueError("nom de projet invalide")
+                n = missions.annuler_mission(org, m.group(1), par="studio:humain", espace=espace)
+                self._json(200, {"annulees": n})
             elif route.startswith("/api/v2/"):
                 self._post_v2(org, route, corps)
             else:
@@ -683,14 +697,23 @@ class Handler(BaseHTTPRequestHandler):
             # « Faire relire » : demande suivie dans la file (board_relectures) ; aucun agent, aucun modèle
             from . import board_relectures
             action = str(corps.get("action") or "demander")
+            version = corps.get("version")
+            if "version" in corps and (type(version) is not int or version < 1):
+                raise ValueError("version invalide")
+            rid = corps.get("relecture_id")
+            if "relecture_id" in corps and (not isinstance(rid, str) or not re.fullmatch(r"RL-[0-9a-f]{12}", rid)):
+                raise ValueError("identifiant de relecture invalide")
             if action == "demander":
-                r = board_relectures.demander(org, m.group(1), par="studio:humain", note=str(corps.get("note") or ""))
+                r = board_relectures.demander(org, m.group(1), par="studio:humain", note=str(corps.get("note") or ""),
+                                               version=version)
                 self._json(200 if r["deja"] else 201, r)
             elif action == "annuler":
-                self._json(200, board_relectures.annuler(org, objet_id=m.group(1), par="studio:humain"))
+                self._json(200, board_relectures.annuler(org, objet_id=m.group(1), par="studio:humain",
+                                                        version=version, relecture_id=rid))
             elif action == "rendre":
                 self._json(200, board_relectures.rendre(org, objet_id=m.group(1), verdict=str(corps.get("verdict") or ""),
-                                                        avis=str(corps.get("avis") or ""), par="studio:humain"))
+                                                        avis=str(corps.get("avis") or ""), par="studio:humain",
+                                                        version=version, relecture_id=rid))
             else:
                 self._erreur(400, "« action » : demander, annuler ou rendre")
         elif m := re.match(r"^/api/v2/objets/(BO-[0-9a-f]{12})/commentaires$", route):

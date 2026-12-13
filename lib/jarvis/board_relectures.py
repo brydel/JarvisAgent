@@ -57,13 +57,13 @@ def _signaler(c, tenant_id: str, r: dict, titre: str, texte: str, now: float) ->
                        cle=f"relecture:{r['id']}:{r['statut']}", now=now)
 
 
-def demander(tenant_id: str, objet_id: str, *, par: str, note: str = "", now: float | None = None) -> dict:
+def demander(tenant_id: str, objet_id: str, *, par: str, note: str = "", version: int | None = None,
+             now: float | None = None) -> dict:
     """Ouvre une demande de relecture sur un livrable (ou rend celle qui est déjà ouverte : `deja: true`)."""
+    from .board import _objet_modifiable
     now = now or time.time()
     with transaction(tenant_id) as c:
-        o = c.execute("SELECT * FROM board_objets WHERE id=? AND tenant_id=? AND supprime=0", (objet_id, tenant_id)).fetchone()
-        if o is None:
-            raise MissionError("inconnue", f"objet inconnu : {objet_id}")
+        o = _objet_modifiable(c, tenant_id, objet_id, version)
         if not _est_livrable(c, tenant_id, o):
             raise MissionError("board", "seule une carte qui porte un livrable peut être relue")
         ouverte = c.execute("SELECT * FROM board_relectures WHERE tenant_id=? AND objet_id=? AND statut='demandee'",
@@ -74,29 +74,43 @@ def demander(tenant_id: str, objet_id: str, *, par: str, note: str = "", now: fl
         c.execute("INSERT INTO board_relectures (id, tenant_id, objet_id, espace, statut, demande_par, note, cree, maj) "
                   "VALUES (?,?,?,?,?,?,?,?,?)", (rid, tenant_id, objet_id, o["espace"], "demandee", par[:80],
                                                  str(note or "").strip()[:NOTE_MAX], now, now))
-        r = _publique(c.execute("SELECT * FROM board_relectures WHERE id=?", (rid,)).fetchone())
+        r = _publique(c.execute("SELECT * FROM board_relectures WHERE id=? AND tenant_id=?", (rid, tenant_id)).fetchone())
         _signaler(c, tenant_id, r, _titre(o), "relecture demandée sur", now)
     _effets()
     return {**r, "deja": False}
 
 
 def _clore(tenant_id: str, *, relecture_id: str | None, objet_id: str | None, statut: str, verdict: str, avis: str,
-           par: str, now: float | None) -> dict:
+           par: str, version: int | None, now: float | None) -> dict:
+    from .board import _objet_modifiable
     now = now or time.time()
     with transaction(tenant_id) as c:
-        if relecture_id:
+        if objet_id is None:  # commande par identifiant, y compris pour retirer une demande sur une carte supprimée
             r = c.execute("SELECT * FROM board_relectures WHERE id=? AND tenant_id=?", (relecture_id, tenant_id)).fetchone()
+            if r is None:
+                raise MissionError("inconnue", "relecture inconnue")
+            if version is None:
+                o = c.execute("SELECT type, meta, contenu FROM board_objets WHERE id=? AND tenant_id=?",
+                              (r["objet_id"], tenant_id)).fetchone()
+            else:
+                o = _objet_modifiable(c, tenant_id, r["objet_id"], version)
         else:
+            o = _objet_modifiable(c, tenant_id, objet_id, version)
             r = c.execute("SELECT * FROM board_relectures WHERE tenant_id=? AND objet_id=? AND statut='demandee' "
                           "ORDER BY cree DESC LIMIT 1", (tenant_id, objet_id)).fetchone()
-        if r is None:
-            raise MissionError("inconnue", "aucune demande de relecture ouverte" if objet_id else "relecture inconnue")
+            # Une relecture peut être remplacée sans que la version de la carte ait changé.
+            if relecture_id is not None and (r is None or r["id"] != relecture_id):
+                raise MissionError("conflit", "La demande de relecture a changé.")
+            if r is None:
+                raise MissionError("inconnue", "aucune demande de relecture ouverte")
         if r["statut"] != "demandee":
             raise MissionError("conflit", f"relecture déjà {'rendue' if r['statut'] == 'rendue' else 'annulée'}")
-        c.execute("UPDATE board_relectures SET statut=?, verdict=?, avis=?, rendu_par=?, maj=? WHERE id=? AND tenant_id=?",
-                  (statut, verdict, avis, par[:80], now, r["id"], tenant_id))
-        sortie = _publique(c.execute("SELECT * FROM board_relectures WHERE id=?", (r["id"],)).fetchone())
-        o = c.execute("SELECT type, meta, contenu FROM board_objets WHERE id=? AND tenant_id=?", (r["objet_id"], tenant_id)).fetchone()
+        if c.execute("UPDATE board_relectures SET statut=?, verdict=?, avis=?, rendu_par=?, maj=? "
+                     "WHERE id=? AND tenant_id=? AND statut='demandee'",
+                     (statut, verdict, avis, par[:80], now, r["id"], tenant_id)).rowcount != 1:
+            raise MissionError("conflit", "La demande de relecture a changé.")
+        sortie = _publique(c.execute("SELECT * FROM board_relectures WHERE id=? AND tenant_id=?",
+                                     (r["id"], tenant_id)).fetchone())
         texte = "demande de relecture retirée sur" if statut == "annulee" else f"relecture rendue ({VERDICTS[verdict]}) sur"
         _signaler(c, tenant_id, sortie, _titre(o) if o else r["objet_id"], texte, now)
     _effets()
@@ -104,18 +118,19 @@ def _clore(tenant_id: str, *, relecture_id: str | None, objet_id: str | None, st
 
 
 def annuler(tenant_id: str, *, relecture_id: str | None = None, objet_id: str | None = None, par: str,
-            now: float | None = None) -> dict:
+            version: int | None = None, now: float | None = None) -> dict:
     """Retire la demande ouverte (par son identifiant, ou celle de la carte)."""
-    return _clore(tenant_id, relecture_id=relecture_id, objet_id=objet_id, statut="annulee", verdict="", avis="", par=par, now=now)
+    return _clore(tenant_id, relecture_id=relecture_id, objet_id=objet_id, statut="annulee", verdict="", avis="",
+                  par=par, version=version, now=now)
 
 
 def rendre(tenant_id: str, *, relecture_id: str | None = None, objet_id: str | None = None, verdict: str, avis: str = "",
-           par: str, now: float | None = None) -> dict:
+           par: str, version: int | None = None, now: float | None = None) -> dict:
     """Clôt la demande avec un verdict (« pret » ou « corrections ») et un avis facultatif."""
     if verdict not in VERDICTS:
         raise MissionError("board", f"verdict inconnu (valeurs : {', '.join(VERDICTS)})")
     return _clore(tenant_id, relecture_id=relecture_id, objet_id=objet_id, statut="rendue", verdict=verdict,
-                  avis=str(avis or "").strip()[:NOTE_MAX], par=par, now=now)
+                  avis=str(avis or "").strip()[:NOTE_MAX], par=par, version=version, now=now)
 
 
 def _effets() -> None:

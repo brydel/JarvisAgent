@@ -12,12 +12,25 @@ import re
 from . import contrats
 
 ROLES_DOCUMENTAIRES = {"contextualiser": "recherche", "preparer": "redaction", "analyse_document": "recherche"}
+ROLES_EQUIPE = {"recherche": "Recherche", "conception": "Conception", "redaction": "Rédaction", "qualite": "Qualité"}
+
+
+def role_equipe(travail: dict) -> str | None:
+    """Seul un rôle documentaire connu peut préciser le point de vue d'une analyse."""
+    if "role_documentaire" not in travail:
+        return None
+    role = travail["role_documentaire"]
+    if (travail.get("type") != "analyse_document" or not isinstance(role, str) or role not in ROLES_EQUIPE
+            or set(travail) != {"type", "document", "role_documentaire"} or not isinstance(travail["document"], str)):
+        raise contrats.ContratError("Rôle documentaire inconnu ou incompatible avec cette tâche.")
+    return role
 
 
 def pour_mission(env: dict) -> dict:
     """Profil documentaire des adaptateurs actuels, construit hors du document transmis au modèle."""
     travail = env["travail"]
-    role = ROLES_DOCUMENTAIRES.get(travail.get("type"), "generaliste")
+    equipe = role_equipe(travail)
+    role = equipe or ROLES_DOCUMENTAIRES.get(travail.get("type"), "generaliste")
     provider = env["fournisseur"]
     provider_id = provider if re.fullmatch(r"[a-z0-9_.-]{1,64}", provider) else hashlib.sha256(provider.encode()).hexdigest()[:24]
     agent_id = f"agent-documentaire-{provider_id}-{role}"
@@ -36,7 +49,8 @@ def pour_mission(env: dict) -> dict:
         "required_tools": [], "mandate_id": None, "execution_engine": "local",
         "max_attempts": env.get("essais_max", 1),
     })
-    source = "board" if str(env.get("mission_source", "")).startswith("board") else "cli"
+    origine = str(env.get("mission_source", ""))
+    source = "board" if origine.startswith("board") or (equipe and origine == "studio") else "cli"
     run = contrats.valider_run({
         "version": 1, "id": env["tentative_id"], "agent_id": agent_id, "task_id": env["tache_id"],
         "status": "planned", "source": source, "session_ref": None, "evidence": [],

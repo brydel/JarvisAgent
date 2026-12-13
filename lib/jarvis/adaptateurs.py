@@ -27,6 +27,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from . import specifications
 from .annulation import ExecutionAnnulee, controle, executer_processus, verifier
 
 VARIABLES_PAYANTES = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY")
@@ -50,6 +51,14 @@ N'invente aucune source ni aucun fait absent du document ; si une information ma
 {document}
 DOCUMENT>>>
 """
+
+# Ces consignes sont fixes. Chaque rôle étudie le même document indépendamment, sans outil ni délégation.
+CONSIGNES_EQUIPE = {
+    "recherche": "Relève les faits étayés par le document. Cite les passages utiles et indique les données manquantes.",
+    "conception": "Propose deux solutions à partir des contraintes décrites. Compare leurs avantages et leurs limites.",
+    "redaction": "Rédige une synthèse prête à relire pour le public visé. Distingue les faits des hypothèses.",
+    "qualite": "Repère les contradictions et les risques du document. Propose des critères de vérification concrets.",
+}
 
 
 CONSIGNE_CONTEXTE = """Tu es le chef d'équipe de Jarvis. L'utilisateur vient de déposer un élément sur son Board.
@@ -217,7 +226,11 @@ def _consigne_travail(env: dict) -> str:
         raise ValueError(f"type de travail non pris en charge par cet exécutant : {travail.get('type')}")
     document = str(travail.get("document", ""))
     # le délimiteur de fin ne doit pas pouvoir être fermé par le document lui-même
-    return CONSIGNE_ANALYSE.format(document=document.replace("DOCUMENT>>>", "DOCUMENT> >>"))
+    consigne = CONSIGNE_ANALYSE.format(document=document.replace("DOCUMENT>>>", "DOCUMENT> >>"))
+    role = specifications.role_equipe(travail)
+    if role:
+        consigne = f"Rôle documentaire {specifications.ROLES_EQUIPE[role]}. {CONSIGNES_EQUIPE[role]}\n\n" + consigne
+    return consigne
 
 
 def _consigne(env: dict) -> str:
