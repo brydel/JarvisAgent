@@ -28,10 +28,12 @@ ECRITURE = ("organisations", "reglages_tenant", "executants", "connexions", "mis
 FONCTIONS = ("jarvis_tenant_executant(TEXT)", "jarvis_tenants()", "jarvis_compte_connexion(TEXT)",
              "jarvis_adhesions(TEXT)")
 SCHEMA = Path(__file__).with_name("schema.sql")
+# SQLite crée la bibliothèque au premier usage. L'index FTS5 reste local à SQLite.
+TABLES_REFERENCES = ("board_references", "board_reference_fragments", "board_reference_fichiers")
 # ordre d'import (clés étrangères) : parents d'abord ; les comptes n'existent pas en SQLite
 ORDRE_IMPORT = ("organisations", "reglages_tenant", "executants", "connexions", "missions", "taches", "tentatives",
                 "approbations", "artefacts", "board_objets", "evenements", "board_liens", "board_assets",
-                "board_commentaires", "effets_outbox", "effets_inbox", "board_versions_texte",
+                "board_commentaires", "effets_outbox", "effets_inbox", "board_versions_texte", *TABLES_REFERENCES,
                 "conversation_fils", "conversation_tours", "board_automatisations", "board_executions")
 
 
@@ -128,7 +130,7 @@ def migrer_depuis_sqlite(chemin: Path, base: str = "jarvis") -> dict:
             if conn.execute("SELECT COUNT(*) AS n FROM missions").fetchone()["n"]:
                 raise RuntimeError("la base PostgreSQL contient déjà des missions : migration refusée")
             for table in ORDRE_IMPORT:
-                if table in ("board_versions_texte", "conversation_fils", "conversation_tours",
+                if table in ("board_versions_texte", *TABLES_REFERENCES, "conversation_fils", "conversation_tours",
                              "board_automatisations", "board_executions") and not src.execute(
                         "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
                     bilan[table] = 0  # ancienne installation antérieure à cette table
@@ -144,6 +146,7 @@ def migrer_depuis_sqlite(chemin: Path, base: str = "jarvis") -> dict:
                 with conn.cursor() as cur:
                     cur.executemany(requete, [tuple(l[c] for c in cols) for l in lignes])
                 cles = {"evenements": ("seq",), "reglages_tenant": ("tenant_id",),
+                        "board_reference_fichiers": ("tenant_id", "reference_id", "role"),
                         "board_versions_texte": ("tenant_id", "objet_id", "version")}.get(table, ("id",) if "id" in cols else ())
                 if cles:  # relecture et comparaison valeur par valeur
                     lecture = conn.execute(sql.SQL("SELECT * FROM {}").format(sql.Identifier(table)))

@@ -19,10 +19,12 @@ import unittest
 from pathlib import Path
 
 import test_jarvis  # noqa: F401 — environnement isolé
+import test_automatisations_memoire
 import test_board_fondations
 import test_board_intelligence
 import test_board_tableau
 import test_board_v2
+import test_memoire_orchestre
 import test_missions
 import test_references
 import test_studio
@@ -114,6 +116,8 @@ _rejouer(test_missions.MachineEtatsTest, test_missions.TrancheVerticaleTest, tes
          test_board_fondations.LecteurTest, test_board_fondations.ReferenceTest, test_board_fondations.ApiFondationsTest,
          test_board_tableau.ObjetsTableauTest, test_board_tableau.ApiTableauTest)
 _rejouer(test_references.StockageTest, test_references.ApiTest)  # bibliothèque de références : mêmes tests sous RLS
+_rejouer(test_memoire_orchestre.MemoireOrchestreTest, test_memoire_orchestre.ApiMemoireOrchestreTest,
+         test_automatisations_memoire.MemoireTest)
 # effets des relations (blocage, boucles, alimentation, citations) et file de relecture, sur PostgreSQL réel
 _rejouer(test_board_intelligence.BlocageTest, test_board_intelligence.CycleTest, test_board_intelligence.AlimentationTest,
          test_board_intelligence.InspireTest, test_board_intelligence.RelectureTest, test_board_intelligence.ApiIntelligenceTest)
@@ -281,6 +285,9 @@ class MigrationTest(unittest.TestCase):
         bilan = admin.migrer_depuis_sqlite(mi.chemin_base(), self.BASE_M)
         self.assertEqual(bilan["missions"], 1)
         self.assertEqual(bilan["board_versions_texte"], 1)
+        # La bibliothèque n'a encore jamais été ouverte sur cette installation SQLite.
+        for table in ("board_references", "board_reference_fragments", "board_reference_fichiers"):
+            self.assertEqual(bilan[table], 0)
         self.assertEqual(bilan["evenements"], nb_evenements)
         with self.assertRaises(RuntimeError):  # pas de double import
             admin.migrer_depuis_sqlite(mi.chemin_base(), self.BASE_M)
@@ -295,6 +302,48 @@ class MigrationTest(unittest.TestCase):
         mi.board_ajouter(org, "accueil", "image", "capture.png", auteur="test", now=time.time())
         self.assertGreater(mi.evenements(org, limite=10_000)[-1]["seq"], nb_evenements)
         self.assertEqual(mi.reclamer(rid, secret), None, "l'exécutant migré s'authentifie toujours")
+
+    def test_sqlite_vers_postgres_conserve_la_preuve_du_plan(self):
+        import test_automatisations_memoire as plans
+        from test_automatisations import preparer
+        from test_memoire_orchestre import demande
+        from jarvis import automatisations, memoire_fichiers, memoire_orchestre, references
+
+        mi.utiliser(None)
+        test_missions._reinitialiser()
+        references.utiliser_embarqueur(test_references.EmbarqueurFactice())
+        self.addCleanup(references.utiliser_embarqueur)
+        org = mi.tenant_local()
+        autre = mi.creer_organisation("Autre")
+        source = mi.board_ajouter(org, "accueil", "note", "Comparer les couleurs", auteur="test", analyser=False)
+        chemin = test_jarvis.TMP / "nuancier.png"
+        chemin.write_bytes(test_board_v2.png(7, 5))
+        fichier = board.enregistrer_fichier(org, chemin, chemin.name, auteur="test")
+        image = mi.board_ajouter(org, "accueil", "image", "La bordure est carmin.", auteur="test",
+                                 analyser=False, asset_id=fichier["id"])
+        rid = memoire_fichiers.indexer(org, image["objet_id"])["reference_id"]
+        fiche = references.voir(org, rid)
+        self.assertGreater(fiche["index"]["vecteurs"], 0)
+        requete = demande(source["objet_id"], recherche="carmin")
+        passage = memoire_orchestre.chercher(org, requete)["propositions"][0]
+        memoire = {"recherche": plans.choix(passage)}
+        automatisations.ecrire(org, plans.demande(source["objet_id"], memoire))
+
+        admin.supprimer_base(self.BASE_M)
+        dsn = admin.preparer(self.BASE_M)
+        bilan = admin.migrer_depuis_sqlite(mi.chemin_base(), self.BASE_M)
+        mi.utiliser(BackendPostgres(dsn))
+        self.assertEqual(bilan["board_references"], 1)
+        self.assertEqual(bilan["board_reference_fragments"], fiche["index"]["fragments"])
+        self.assertEqual(bilan["board_reference_fichiers"], 1)
+        self.assertEqual(references.voir(org, rid), fiche)
+        plan, = automatisations.lire(org, "accueil")["automatisations"]
+        self.assertEqual(plan["orchestre"]["memoire"], memoire)
+        execution, = automatisations.ecrire(org, preparer(plan))["executions"]
+        self.assertIn(plans.section(passage), execution["orchestration"]["documents"]["recherche"])
+        # Le rôle applicatif reste soumis à la RLS, même sans filtre explicite.
+        for table in ("board_references", "board_reference_fragments", "board_reference_fichiers"):
+            self.assertEqual(test_missions._sql(autre, f"SELECT 1 FROM {table}"), [])
 
 
 if __name__ == "__main__":
