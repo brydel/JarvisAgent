@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { Check, FileText, GitBranch, RotateCcw } from "lucide-react";
+import { BrainCircuit, Check, FileText, GitBranch, RotateCcw } from "lucide-react";
+import { COMPETENCES } from "./competences";
 import type { CalculOrchestre, ExecutionAuto, RoleAuto } from "./types";
 import { ROLES } from "./Parcours";
 import type { PlanOrchestre } from "./strategie";
@@ -117,11 +118,17 @@ export function Schema({ plan, calcul, source, execution, selection, choisir }: 
           const Icone = statut === "SUCCEEDED" ? Check : statut === "RETRY_SCHEDULED" ? RotateCcw : def.icone;
           const texte = execution ? etatRole(role, execution) : "Vague " + (i + 1);
           const parents = plan.orchestre.dependances[role]!;
+          const contexte = plan.orchestre.memoire?.[role];
+          const resume = contexte ? COMPETENCES[contexte.competence].nom + " · " + contexte.preuves.length +
+            (contexte.preuves.length > 1 ? " passages" : " passage") : "";
           return <button type="button" key={role} data-noeud={role} data-principal={calcul.critique.includes(role)}
             data-courant={!!execution && i === execution.etape && ["en_cours", "validation"].includes(execution.statut)}
             data-statut={statut} aria-pressed={selection === role} onClick={() => choisir?.(role)}
             disabled={!choisir} aria-label={(execution ? "Voir " : "Configurer ") + def.nom}
-            title={def.nom + " · " + texte + (parents.length ? " · Reçoit " + parents.map(p => ROLES[p].nom).join(", ") : " · Carte source")}>
+            aria-description={resume || undefined}
+            title={def.nom + " · " + texte + (parents.length ? " · Reçoit " + parents.map(p => ROLES[p].nom).join(", ") : " · Carte source")
+              + (resume ? " · " + resume : "")}>
+            {contexte && <i className="rm-insigne"><BrainCircuit size={12}/>{contexte.preuves.length || ""}</i>}
             <span className="ra-embleme"><Icone size={20} strokeWidth={1.75}/></span>
             <span><strong>{def.nom}</strong><small>{texte}</small></span>
           </button>;

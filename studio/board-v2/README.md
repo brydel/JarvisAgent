@@ -124,7 +124,7 @@ Depuis une carte, choisis **Chef d’orchestre** dans son menu ou utilise la pal
 
 ### Exécuter
 
-Un déclenchement prépare toujours une décision humaine. Dans **Activité**, sélectionne un rôle pour consulter son document ou le livrable accepté. **Voir le texte exact** affiche l’entrée destinée à l’agent. Chaque rôle reçoit l’objectif, un extrait de la carte et les seuls rapports acceptés de ses dépendances directes, limités à 4 000 caractères chacun. Les analyses documentaires s’effectuent sans outils.
+Un déclenchement prépare toujours une décision humaine. Dans **Activité**, sélectionne un rôle pour consulter son document ou le livrable accepté. **Voir le texte exact** affiche l’entrée destinée à l’agent. Chaque rôle reçoit l’objectif, un extrait de la carte, ses éventuels passages de mémoire et les seuls rapports acceptés de ses dépendances directes, limités à 4 000 caractères chacun. Les analyses documentaires s’effectuent sans outils.
 
 **Par vague** demande un accord pour chaque groupe. **Parcours entier** demande une confirmation supplémentaire au départ. Le moteur n’avance que lorsque toutes les tâches de la vague ont réussi. **Suspendre la suite** laisse finir la mission déjà lancée et rend la décision à l’utilisateur pour les vagues restantes. En démo les résultats sont simulés immédiatement, ce qui ne laisse aucun délai pour intervenir entre deux vagues automatiques.
 
@@ -159,6 +159,42 @@ Le module `src/automatisations/planification.ts` interprète localement le texte
 Le champ facultatif `orchestre.consignes` associe chaque rôle choisi à un texte court, sur une seule ligne, de 1 à 360 caractères imprimables. Les deux moteurs valident ces limites. La suppression d’un rôle retire sa consigne. La préparation fige la configuration et le serveur inclut uniquement la consigne du destinataire dans son document. Ces critères ne changent ni le rôle autorisé ni les outils disponibles. Les agents produisent des livrables documentaires. Les publications, envois et autres actions extérieures restent à la charge de la personne.
 
 Les anciens plans restent valides sans conversion des données du composant 11. Déployer les deux moteurs et le Board ensemble pour utiliser les consignes. À la racine, lancer `python3 -m unittest discover -s tests -p 'test_planificateur.py'`. Dans `studio/board-v2`, lancer `npm run build`, `npm test` et `npx playwright test planificateur.spec.ts orchestre.spec.ts automatisations.spec.ts`.
+
+## Mémoire contextuelle
+
+Essaie la [démo de la mémoire](/v2/?demo=1&vue=board&memoire=1). Ses extraits de fichiers et ses livrables sont fictifs. Les sélections restent dans l’onglet jusqu’au rechargement.
+
+1. Ouvre **Mémoire contextuelle** depuis une carte ou la palette. Depuis le planificateur, **Choisir les sources** applique la proposition au brouillon et ouvre la mémoire. Dans **Orchestre**, le bouton **Mémoire** ouvre la même vue, y compris depuis un rôle du graphe.
+2. Choisis le rôle. La compétence suggérée guide le classement. Active-la pour en faire un critère du livrable, même sans ajouter de passage. Changer de compétence ou ajouter un passage l’active également.
+3. Déplie une suggestion pour lire le texte complet de l’extrait, ses correspondances et sa citation. Utilise **+** pour l’attribuer au rôle et **−** pour la retirer. Chaque rôle peut recevoir trois passages, dans l’ordre choisi. Retire tous les passages avant de désactiver la compétence.
+4. Vérifie **Qui reçoit quoi ?** puis **Voir l’orchestre**. Une icône sur chaque rôle configuré indique sa sélection. **Enregistrer** conserve le plan. **Préparer** puis **Voir le texte exact** permettent de vérifier le document de chaque rôle avant l’accord.
+
+| Compétence | Point d’attention | Suggestion initiale |
+| --- | --- | --- |
+| Recouper les sources | Faits confirmés, désaccords, preuves manquantes | Recherche |
+| Comparer les options | Avantages, contraintes et compromis | Conception |
+| Synthétiser | Décisions, motifs et prochaines étapes | Rédaction |
+| Vérifier les risques | Exigences à contrôler et risques | Qualité |
+
+### Ce que la recherche peut retrouver
+
+Le serveur interroge les notes et les textes du projet, dont les décisions enregistrées comme cartes depuis une conversation. Seul le contenu de ces cartes est accessible. Dans **Fichiers**, utilise **Indexer le fichier** pour rendre ses fragments disponibles. La recherche porte sur le texte réellement indexé. Une image, une vidéo ou un son peut disposer uniquement d’une description. La mémoire ne lance ni transcription, ni capture web, ni requête à un modèle externe.
+
+Le classement local BM25 combine par rang les résultats de l’objectif, de la consigne, de la carte source, du rôle et de la compétence. Une recherche saisie à la main restreint les résultats. Le moteur diversifie les cartes et propose jusqu’à six passages. La fenêtre couvre les 160 notes ou textes les plus récemment modifiés et jusqu’à 320 fragments de fichiers, en privilégiant le début de chaque fichier. Une note contribue par ses 900 premiers caractères. L’interface signale une fenêtre incomplète. Les preuves déjà retenues restent vérifiables en dehors de cette fenêtre.
+
+### Ce que reçoit l’agent
+
+Le POST authentifié `/api/v2/automatisations/memoire` recherche dans le projet explicite de la session. La carte de départ est exclue des suggestions. Chaque fichier doit avoir une référence prête et rattachée à cette même carte, dans la collection du projet. Le serveur exclut les fragments inactifs, les éléments supprimés, la mémoire globale du chef et les conversations privées.
+
+Le plan enregistre dans `orchestre.memoire` la compétence de chaque rôle configuré et une liste de couples `id` et `empreinte` SHA-256. Le serveur reconstruit les extraits, masque les secrets identifiables avec le filtre de la mémoire et vérifie les preuves avant chaque départ, y compris automatique. Une modification du contenu, une suppression ou une réindexation qui remplace les fragments bloque la transmission. Si une exécution attend, refuse-la avant de retirer ou sélectionner à nouveau la preuve dans le plan. Un simple déplacement de carte conserve la preuve. Retirer un rôle efface ses accès dans le brouillon. Une nouvelle proposition du planificateur repart sans sélection.
+
+Les compétences documentaires sont des critères prédéfinis. Elles n’installent aucune extension et n’accordent aucun outil. L’agent reçoit les extraits choisis comme données non fiables et doit citer leurs identifiants. Il reste nécessaire de vérifier ses conclusions. Les tâches déjà lancées conservent leur texte exact. Un rapport accepté peut reprendre des informations des extraits et circuler vers les rôles qui en dépendent.
+
+### Déployer et vérifier
+
+Mettre à jour le serveur, les exécutants et le Board ensemble. La colonne JSON de l’orchestre accepte les plans antérieurs. L’import SQLite vers PostgreSQL conserve désormais les références, les fragments et les liens vers les fichiers si la bibliothèque existe. Les fichiers physiques suivent la procédure habituelle de transfert des données du Board.
+
+Depuis la racine, lancer `python3 -m unittest discover -s tests -p 'test_*memoire*.py'`. Avec PostgreSQL de test configuré, les mêmes scénarios sont repris dans `test_controle_pg.py`, ainsi que la migration d’un plan et de ses preuves. Dans `studio/board-v2`, lancer `npm run build`, `npm test` et `npx playwright test memoire.spec.ts planificateur.spec.ts orchestre.spec.ts`.
 
 ## Fiches de cartes
 

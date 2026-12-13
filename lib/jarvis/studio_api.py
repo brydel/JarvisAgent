@@ -736,6 +736,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._erreur(400, "« action » : demander, annuler ou rendre")
         elif m := re.match(r"^/api/v2/objets/(BO-[0-9a-f]{12})/commentaires$", route):
             self._json(201, {"id": board.commenter(org, m.group(1), str(corps.get("texte") or ""), auteur="studio:humain")})
+        elif route == "/api/v2/automatisations/memoire":
+            from . import memoire_orchestre
+            self._json(200, memoire_orchestre.chercher(org, corps))
         elif route == "/api/v2/automatisations":
             from . import automatisations
             self._json(200, automatisations.ecrire(org, corps))

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ArrowLeft, Check, CircleDashed, Gauge, Minus, Plus, RotateCcw, Sparkles, Split, Trash2, Users } from "lucide-react";
+import { ArrowLeft, BrainCircuit, Check, CircleDashed, Gauge, Minus, Plus, RotateCcw, Sparkles, Split, Trash2 } from "lucide-react";
 import { ROLES } from "./Parcours";
 import { Schema } from "./Schema";
 import { calculer, consigneValide } from "./ordonnancement";
@@ -16,8 +16,9 @@ function Compteur({ valeur, min, max, moins, plus, modifier }: {
   </div>;
 }
 
-type Props = { plan: PlanOrchestre; titre: string; changer(p: PlanOrchestre): void; lecture: boolean; planifier(): void };
-export function Orchestre({ plan, titre, changer, lecture, planifier }: Props) {
+type Props = { plan: PlanOrchestre; titre: string; changer(p: PlanOrchestre): void; lecture: boolean;
+  planifier(): void; memoire(role?: RoleAuto): void };
+export function Orchestre({ plan, titre, changer, lecture, planifier, memoire }: Props) {
   const [selection, choisir] = useState<RoleAuto>();
   const panneau = useRef<HTMLDivElement>(null);
   const { roles, orchestre: config } = plan;
@@ -26,6 +27,7 @@ export function Orchestre({ plan, titre, changer, lecture, planifier }: Props) {
   const gain = calcul.vagues.length - minimum;
   const absents = EQUIPE.filter(r => !roles.includes(r));
   const role = selection && roles.includes(selection) ? selection : undefined;
+  const passages = (role ? [role] : roles).reduce((n, r) => n + (config.memoire?.[r]?.preuves.length ?? 0), 0);
   function regler(modif: Partial<ConfigurationOrchestre>) {
     changer({ ...plan, orchestre: { ...config, ...modif } });
   }
@@ -40,8 +42,11 @@ export function Orchestre({ plan, titre, changer, lecture, planifier }: Props) {
       <div className="ro-tete">
         {role ? <button type="button" onClick={() => choisir(undefined)}><ArrowLeft size={16}/>Pilotage</button> :
           <strong><Gauge size={18}/>Pilotage</strong>}
-        {!role && !lecture ? <button type="button" className="rp-ouvrir" onClick={planifier}><Sparkles size={15}/>Planifier</button> :
-          <span><Users size={15}/>{roles.length} rôle{roles.length > 1 ? "s" : ""}</span>}
+        <div className="rm-actions">
+          <button type="button" className="rm-ouvrir" aria-label="Mémoire contextuelle" onClick={() => memoire(role)}>
+            <BrainCircuit size={16}/>Mémoire{passages > 0 && <b>{passages}</b>}</button>
+          {!role && !lecture && <button type="button" className="rp-ouvrir" onClick={planifier}><Sparkles size={15}/>Planifier</button>}
+        </div>
       </div>
       <fieldset disabled={lecture} className="ro-reglages ra-editeur" key={role ?? "pilotage"}>
         {role ? <>

@@ -9,7 +9,7 @@ import { cibleEligible, sourceEligible, testerCritere, versionsAiguillage } from
 import { approbationDemo, fixtureDemo, inspectionDemo } from "./demo/fixture";
 import { creerEquipeDemo, profilsValides } from "./demo/equipe";
 import { AutomatisationsDemo } from "./automatisations/demo";
-import type { DemandeAuto, EtatAutomatisations } from "./automatisations/types";
+import type { DemandeAuto, DemandeMemoire, EtatAutomatisations, ResultatMemoire } from "./automatisations/types";
 import type { DemandeMission } from "./components/DialogueMission";
 
 const ENTETE = { "Content-Type": "application/json", "X-Jarvis-Studio": "1" } as const;
@@ -26,8 +26,8 @@ async function json<T>(chemin: string, init?: RequestInit): Promise<T> {
   if (!r.ok) throw new ErreurApi(data.erreur || `erreur ${r.status}`, r.status);
   return data as T;
 }
-export const poster = <T,>(chemin: string, corps: unknown) =>
-  json<T>(chemin, { method: "POST", headers: ENTETE, body: JSON.stringify(corps) });
+export const poster = <T,>(chemin: string, corps: unknown, signal?: AbortSignal) =>
+  json<T>(chemin, { method: "POST", headers: ENTETE, body: JSON.stringify(corps), signal });
 
 export interface NouvelObjet {
   type: ObjetBoard["type"];
@@ -95,6 +95,7 @@ export interface Source {
   lier(source: string, cible: string, libelle: string, style: StyleLien): Promise<string>;
   aiguiller(a: Aiguillage): Promise<{ liens: string[] }>;
   automatisations(signal?: AbortSignal): Promise<EtatAutomatisations>;
+  memoireOrchestre(demande: DemandeMemoire, signal?: AbortSignal): Promise<ResultatMemoire>;
   modifierAutomatisation(demande: DemandeAuto): Promise<EtatAutomatisations>;
   modifierLien(id: string, champs: { libelle?: string; style?: StyleLien; supprime?: boolean }, version?: number): Promise<{ version?: number }>;
   televerser(fichier: File): Promise<Asset>;
@@ -188,6 +189,9 @@ export class SourceReelle implements Source {
   automatisations(signal?: AbortSignal) {
     return json<EtatAutomatisations>("/api/v2/automatisations?espace=" + encodeURIComponent(this.espace), { signal });
   }
+  memoireOrchestre(demande: DemandeMemoire, signal?: AbortSignal) {
+    return poster<ResultatMemoire>("/api/v2/automatisations/memoire", { ...demande, espace: this.espace }, signal);
+  }
   modifierAutomatisation(demande: DemandeAuto) {
     return poster<EtatAutomatisations>("/api/v2/automatisations", { ...demande, espace: this.espace });
   }
@@ -278,6 +282,9 @@ export class SourceDemo implements Source {
   async automatisations(signal?: AbortSignal) {
     signal?.throwIfAborted();
     return this.automates.lire();
+  }
+  memoireOrchestre(demande: DemandeMemoire, signal?: AbortSignal) {
+    return this.automates.memoire.chercher(demande, signal);
   }
   async modifierAutomatisation(demande: DemandeAuto) {
     return this.automates.modifier(demande);

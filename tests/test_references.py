@@ -22,6 +22,7 @@ import urllib.request
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 import test_jarvis  # noqa: F401 — environnement isolé
 import test_missions
@@ -32,6 +33,16 @@ JPEG = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00" +
 
 
 # --- Outils de test --------------------------------------------------------------------------------------
+
+def dns_du_pilote_simule(test):
+    """Les captures factices doivent fonctionner hors ligne. Conserver la résolution normale des autres hôtes."""
+    resoudre = capture_site.Garde._resoudre
+
+    def adresse(hote, port):
+        return ["93.184.216.34"] if hote == "exemple.org" else resoudre(hote, port)
+
+    return mock.patch.object(capture_site.Garde, "_resoudre", staticmethod(adresse))(test)
+
 
 class EmbarqueurFactice:
     """Vecteurs déterministes : sac de racines haché, avec deux synonymes (ce que BM25 ne sait pas rapprocher)."""
@@ -203,6 +214,15 @@ class RagTest(unittest.TestCase):
         self.assertAlmostEqual(dict(fusion)["a"], 1 / 61 + 1 / 62)
         self.assertEqual(rag.fusion_rrf([]), [])
 
+    def test_index_bm25_reutilise_les_prefixes_sans_perdre_les_repetitions(self):
+        corpus = [("a", "zero zerox zeroz zeroz9"), ("b", "zer zéro zeta"), ("c", "2026 2026z")]
+        documents = [(i, rag.normaliser(t)) for i, t in corpus]
+        index = rag.preparer_bm25(documents)
+        for question, ordre in (("zéro", ["a", "b"]), ("2026", ["c"]), ("zeta", ["b"]), ("zéro", ["a", "b"])):
+            scores = rag.classer_bm25(index, question)
+            self.assertEqual([i for i, _ in scores], ordre)
+            self.assertEqual(scores, rag.bm25_python(documents, question))
+
     def test_vecteurs_blob_et_cosinus(self):
         v = [0.5, -1.25, 3.0]
         blob = rag.emballer(v)
@@ -299,7 +319,6 @@ class GardeTest(unittest.TestCase):
     def _ouvreur(self, mandataire):
         # urllib contourne tout mandataire pour 127.0.0.1 si no_proxy le demande (d'autres tests le règlent) :
         # ici chaque requête DOIT passer par le mandataire de garde
-        from unittest import mock
         correctif = mock.patch("urllib.request.proxy_bypass", lambda hote: False)
         correctif.start()
         self.addCleanup(correctif.stop)
@@ -640,6 +659,7 @@ class StockageTest(unittest.TestCase):
         self.assertEqual(references.reindexer(self.org)["vecteurs"], 4)
         self.assertEqual(references.chercher(self.org, "tarifs")["mode"], "hybride")
 
+    @dns_du_pilote_simule
     def test_capture_simulee_etats_assets_dedoublonnes_et_carte_du_board(self):
         pilote = pilote_simule()
         ref = references.ajouter(self.org, url="exemple.org/studio", collection="inspiration", etiquettes=["studio"], auteur="test")
@@ -682,6 +702,7 @@ class StockageTest(unittest.TestCase):
         self.assertEqual((carte["x"], carte["y"], carte["largeur"], carte["hauteur"]), (100, 80, 332, 192))
         self.assertIsNone(carte.get("mission"))
 
+    @dns_du_pilote_simule
     def test_echec_de_capture_consultable_puis_relance(self):
         ref = references.ajouter(self.org, url="http://127.0.0.1:9/", auteur="test")
         ref = references.traiter(self.org, ref["id"])  # vraie garde : refus avant tout navigateur
@@ -759,6 +780,7 @@ class StockageTest(unittest.TestCase):
             if r["citation"].get("observation_id") == grille["id"]:
                 self.assertEqual(r["citation"]["capture_url"], grille["preuve"]["capture_url"])
 
+    @dns_du_pilote_simule
     def test_graphe_commun_pagine_preserve_identites_et_isolation(self):
         from jarvis import references_api
         capture = references.ajouter(self.org, url="https://exemple.org/studio", auteur="test")
@@ -786,6 +808,7 @@ class StockageTest(unittest.TestCase):
         self.assertEqual(references.graphe(vide), {"references": [], "total": 0, "page": 1, "limite": 8})
 
 
+    @dns_du_pilote_simule
     def test_releve_structure_indexe_a_la_meme_preuve_et_expurge_les_identifiants(self):
         pilote = pilote_simule(
             releve={"bureau": {"mesures": {"conteneurs_grid": 2}, "elements": [{
@@ -836,6 +859,7 @@ class StockageTest(unittest.TestCase):
         self.assertEqual(references.chercher(self.org, "243px 257px")["resultats"][0]["citation"]["observation_id"], grille["id"])
 
 
+    @dns_du_pilote_simule
     def test_tokens_longs_gardent_le_texte_complet_de_leur_preuve(self):
         tokens = [{"valeur": "police " + chr(97 + i) * 111, "occurrences": i + 1} for i in range(8)]
         ref = references.ajouter(self.org, url="https://exemple.org/tokens", auteur="test")
@@ -975,6 +999,7 @@ class ApiTest(unittest.TestCase):
             self.assertEqual(code, 400, corps)
             self.assertIn("erreur", data)
 
+    @dns_du_pilote_simule
     def test_capture_hors_du_fil_de_la_requete_avec_etats(self):
         self.connecter()
         depart, fin = threading.Event(), threading.Event()
