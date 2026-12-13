@@ -1,3 +1,4 @@
+import { dimensions } from "../nodes/formats";
 // ════════════════════════════════════════════════════════════════════════════════════════════════════════════
 // MODE DÉMO — données FICTIVES, isolées de l'état réel. Affichées uniquement avec ?demo=1 et le bandeau « DÉMO ».
 // Composition reprise de design/references/JARVIS_BOARD_V2_REFERENCE.png (géométrie mesurée, écran ÷ 0,8) ; la rangée du bas
@@ -55,48 +56,47 @@ export function fixtureDemo(): EtatBoard {
   const video = asset("AS-demo-video", "presentation-produit.mp4", "video/mp4", "video", 50_470,
     { duree: 6, largeur: 740, hauteur: 340 }, "video-vignette.jpg");
   const objets: ObjetBoard[] = [
-    objet({ id: "BO-demo-image", type: "image", x: 168.75, y: 53.75, largeur: 491, hauteur: 309, priorite: "P2", asset: montagne,
+    objet({ id: "BO-demo-image", type: "image", x: 594, y: 36, ...dimensions("image"), priorite: "P2", asset: montagne,
       asset_id: montagne.id, meta: { titre: "Photo d'ouverture", description: "montagne.jpg" } }),
-    objet({ id: "BO-demo-lien", type: "lien", x: 707.5, y: 35, largeur: 434, hauteur: 356, priorite: "P1", contenu: "https://claude.ai",
+    objet({ id: "BO-demo-lien", type: "lien", x: 162, y: 41, ...dimensions("lien"), priorite: "P1", contenu: "https://claude.ai",
       meta: { titre: "Claude, le fournisseur de l'Analyste", url: "https://claude.ai", hote: "claude.ai",
         description: "Un assistant IA sûr et performant pour la recherche, l'écriture et le code.",
         tags: ["Fournisseur", "Référence"], demo_src: D + "claude-apercu.jpg", marque: "claude" } }),
-    objet({ id: "BO-demo-pdf", type: "pdf", x: 1226, y: 43.75, largeur: 348, hauteur: 318, priorite: "P3", asset: pdf, asset_id: pdf.id,
+    objet({ id: "BO-demo-pdf", type: "pdf", x: 1050, y: 43, ...dimensions("pdf"), priorite: "P3", asset: pdf, asset_id: pdf.id,
       meta: { titre: "Plan produit v1.0.pdf", description: "Spécifications du produit, roadmap et maquettes initiales.",
         tags: ["Produit", "Roadmap", "Design"] } }),
-    objet({ id: "BO-demo-note", type: "note", x: 182.5, y: 418.75, largeur: 408, hauteur: 391, priorite: "P1",
-      contenu: "**Objectif** : un accueil qui montre le vrai Board dès l'ouverture.\n\n" +
+    objet({ id: "BO-demo-note", type: "note", x: 152, y: 302, ...dimensions("note"), priorite: "P1",
+      contenu: "Afficher le Board dès l’ouverture.\n\n" +
         "- Reprendre les missions en cours\n- Aucune donnée inventée\n- Thèmes nuit et jour\n- PR relue avant fusion",
       meta: { titre: "Note de cadrage", tags: ["Cadrage", "Accueil"] } }),
-    objet({ id: "BO-demo-decisions", type: "note", x: 180, y: 1210, largeur: 408, hauteur: 280,
+    objet({ id: "BO-demo-decisions", type: "note", x: 152, y: 1050, ...dimensions("note"),
       contenu: "L’accueil montre la progression des missions. Les critères sont dans [[BO-demo-note|Note de cadrage]].",
       meta: { titre: "Décisions de conception", tags: ["Produit"] } }),
-    objet({ id: "BO-demo-mission", type: "mission", x: 747.5, y: 443.75, largeur: 452, hauteur: 362, z: 2, priorite: "P1",
+    objet({ id: "BO-demo-mission", type: "mission", x: 575, y: 301, ...dimensions("mission"), z: 2, priorite: "P1",
       mission_id: missionDemo.id, mission: missionDemo,
       meta: { titre: missionDemo.objectif, echeance: "15 janv. 2026", tags: ["Accueil", "PR"],
         description: "Remplacer l'accueil par un aperçu du Board, puis ouvrir une PR avec ses tests Playwright." } }),
-    objet({ id: "BO-demo-agents", type: "agents", x: 1270, y: 432.5, largeur: 331, hauteur: 342, mission_id: missionDemo.id,
+    objet({ id: "BO-demo-agents", type: "agents", x: 1045, y: 301, ...dimensions("agents"), mission_id: missionDemo.id,
       mission: missionDemo, meta: { titre: "Équipe d'agents" } }),
-    objet({ id: "BO-demo-audio", type: "audio", x: 307.5, y: 852.25, largeur: 462, hauteur: 178, priorite: "P3", asset: audio,
+    objet({ id: "BO-demo-audio", type: "audio", x: 144, y: 603, ...dimensions("audio"), priorite: "P3", asset: audio,
       asset_id: audio.id, meta: { titre: "Point d'équipe du 9 octobre", demo_src: D + "reunion-ideation.mp3" } }),
-    objet({ id: "BO-demo-video", type: "video", x: 795, y: 852.25, largeur: 378, hauteur: 178, priorite: "P2", asset: video,
+    objet({ id: "BO-demo-video", type: "video", x: 605, y: 598, ...dimensions("video"), priorite: "P2", asset: video,
       asset_id: video.id, meta: { titre: "Présentation produit.mp4" } }),
-    objet({ id: "BO-demo-dossier", type: "dossier", x: 1205, y: 876, largeur: 378, hauteur: 152,
+    objet({ id: "BO-demo-dossier", type: "dossier", x: 1043, y: 614, ...dimensions("dossier"),
       meta: { titre: "Ressources design", demo_vignettes: [D + "ref-atelier-bureau.jpg", D + "ref-nordkit-bureau.jpg", D + "ref-verdier-bureau.jpg"],
         demo_elements: 4 } }),
   ];
   // Points d'attache mesurés sur la maquette (côté, position relative le long du côté) : démo seulement.
   const liens = [
-    { id: "BL-demo1", source_id: "BO-demo-image", cible_id: "BO-demo-mission", libelle: "Inspire", style: "inspire" as const, cotes: { s: "right", sf: 0.44, t: "left", tf: 0.16, c: 0.5, lt: 0.62 } as const },
-    { id: "BL-demo2", source_id: "BO-demo-image", cible_id: "BO-demo-mission", libelle: "", style: "inspire" as const, cotes: { s: "bottom", sf: 0.72, t: "left", tf: 0.16 } as const },
-    { id: "BL-demo3", source_id: "BO-demo-note", cible_id: "BO-demo-mission", libelle: "Alimente", style: "alimente" as const, cotes: { s: "right", sf: 0.39, t: "left", tf: 0.57, lt: 0.42 } as const },
-    { id: "BL-demo4", source_id: "BO-demo-mission", cible_id: "BO-demo-lien", libelle: "", style: "defaut" as const, cotes: { s: "top", sf: 0.45, t: "bottom", tf: 0.565 } as const },
+    { id: "BL-demo1", source_id: "BO-demo-image", cible_id: "BO-demo-mission", libelle: "Inspire", style: "inspire" as const, cotes: { s: "bottom", sf: 0.5, t: "top", tf: 0.5 } as const },
+    { id: "BL-demo3", source_id: "BO-demo-note", cible_id: "BO-demo-mission", libelle: "Alimente", style: "alimente" as const, cotes: { s: "right", sf: 0.39, t: "left", tf: 0.39, lt: 0.50 } as const },
+    { id: "BL-demo4", source_id: "BO-demo-mission", cible_id: "BO-demo-lien", libelle: "", style: "defaut" as const, cotes: { s: "left", sf: 0.16, t: "right", tf: 0.50, c: 0.3, lt: 0.56 } as const },
     { id: "BL-demo5", source_id: "BO-demo-mission", cible_id: "BO-demo-pdf", libelle: "", style: "alimente" as const, cotes: { s: "top", sf: 0.945, t: "bottom", tf: 0.23 } as const },
-    { id: "BL-demo6", source_id: "BO-demo-lien", cible_id: "BO-demo-pdf", libelle: "", style: "depend" as const, cotes: { s: "right", sf: 0.22, t: "left", tf: 0.22 } as const },
-    { id: "BL-demo7", source_id: "BO-demo-agents", cible_id: "BO-demo-mission", libelle: "", style: "defaut" as const, cotes: { s: "left", sf: 0.45, t: "right", tf: 0.4 } as const },
-    { id: "BL-demo8", source_id: "BO-demo-mission", cible_id: "BO-demo-video", libelle: "", style: "defaut" as const, cotes: { s: "bottom", sf: 0.49, t: "top", tf: 0.46 } as const },
+    { id: "BL-demo6", source_id: "BO-demo-image", cible_id: "BO-demo-pdf", libelle: "", style: "depend" as const, cotes: { s: "right", sf: 0.22, t: "left", tf: 0.22 } as const },
+    { id: "BL-demo7", source_id: "BO-demo-agents", cible_id: "BO-demo-mission", libelle: "", style: "defaut" as const, cotes: { s: "left", sf: 0.45, t: "right", tf: 0.45 } as const },
+    { id: "BL-demo8", source_id: "BO-demo-mission", cible_id: "BO-demo-video", libelle: "", style: "defaut" as const, cotes: { s: "bottom", sf: 0.5, t: "top", tf: 0.5 } as const },
     { id: "BL-demo9", source_id: "BO-demo-mission", cible_id: "BO-demo-audio", libelle: "", style: "defaut" as const, cotes: { s: "left", sf: 0.86, t: "top", tf: 0.74 } as const },
-    { id: "BL-demo11", source_id: "BO-demo-note", cible_id: "BO-demo-pdf", libelle: "Cadre du projet", style: "alimente" as const },
+    { id: "BL-demo11", source_id: "BO-demo-note", cible_id: "BO-demo-pdf", libelle: "Cadre du projet", style: "alimente" as const, cotes: { s: "top", sf: 0.83, t: "bottom", tf: 0.76, c: 0.24, lt: 0.30 } as const },
     { id: "BL-demo10", source_id: "BO-demo-dossier", cible_id: "BO-demo-mission", libelle: "Utilisé par", style: "utilise" as const, cotes: { s: "top", sf: 0.36, t: "right", tf: 0.68, c: 0.2, lt: 0.22 } as const },
   ];
   return { espace: "accueil", objets, liens };

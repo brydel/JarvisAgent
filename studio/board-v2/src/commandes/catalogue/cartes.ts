@@ -5,6 +5,7 @@ import { BookOpen, FileCheck2, FileWarning, ImageDown, Link2, ListTodo, Minimize
 import { cartesProches, estLivrable } from "../../cartes/etat";
 import { COULEURS, type NomCouleur } from "../../etat/ui";
 import { TAILLES } from "../../nodes/contexte";
+import { dimensions } from "../../nodes/formats";
 import { TYPES_TABLEAU, boiteDe } from "../../outils/espace";
 import type { ObjetBoard, Priorite, StyleLien } from "../../types";
 import { EFFETS, creeraitBoucle, phraseBlocage, phraseConcrete } from "../../relations/effets";
@@ -16,6 +17,24 @@ const INSPIRANTS = ["lien", "capture", "image", "pdf", "document", "video", "aud
 const titreDe = (o: ObjetBoard) => o.meta.titre || o.mission?.objectif || o.asset?.nom || o.contenu.split("\n")[0]?.slice(0, 60) || o.type;
 const cartes = (c: ContexteBoard) => c.selection.filter((o) => !TYPES_TABLEAU.has(o.type));
 const dessins = (c: ContexteBoard) => c.selection.filter((o) => TYPES_TABLEAU.has(o.type) && o.type !== "cadre");
+
+const seulementCartes = (c: ContexteBoard) => c.selection.length > 0 && c.selection.every(o => !TYPES_TABLEAU.has(o.type));
+const toutesCompactes = (c: ContexteBoard) => c.selection.length > 0 && c.selection.every(o => o.meta.compact);
+
+// Les dimensions de la carte sont indépendantes de celles de son fichier. Les anciennes vignettes
+// n'ont pas de sauvegarde. Dans ce cas on reprend la taille historique utilisée par versNoeud.
+function formatCarte(o: ObjetBoard) {
+  const defaut = TAILLES[o.type]?.defaut ?? [400, 300];
+  const dimension = (v: unknown, repli: number) =>
+    typeof v === "number" && v >= 40 && v <= 4000 ? v : repli;
+  const { taille_avant_compactage: avant, ...meta } = o.meta;
+  if (o.meta.compact) {
+    const [l, h] = Array.isArray(avant) && avant.length === 2 ? avant : defaut;
+    return { largeur: dimension(l, defaut[0]), hauteur: dimension(h, defaut[1]), meta: { ...meta, compact: false } };
+  }
+  const taille = [dimension(o.largeur, defaut[0]), dimension(o.hauteur, defaut[1])];
+  return { largeur: 240, hauteur: 96, meta: { ...meta, compact: true, taille_avant_compactage: taille } };
+}
 
 export const NOMS_RELATION: Record<StyleLien, string> = {
   defaut: EFFETS.defaut.nom, inspire: EFFETS.inspire.nom, alimente: EFFETS.alimente.nom, utilise: EFFETS.utilise.nom, depend: EFFETS.depend.nom,
@@ -125,7 +144,7 @@ export const commandesCartes: Commande<ContexteBoard>[] = [
       const titre = titreDe(src);
       const origine = src.meta.url ? `\n\nSource : ${src.meta.url}` : "";
       const id = await c.b.creer({ type: "note", contenu: `- [ ] À faire, d'après « ${titre} »${origine}`, x: Math.round(src.x + src.largeur + 80), y: Math.round(src.y),
-        largeur: 408, hauteur: 260, priorite: src.priorite, meta: { titre: `Tâche : ${titre}`.slice(0, 80), tags: ["tâche"] }, analyser: false }, "Tâche inspirée");
+        ...dimensions("note"), priorite: src.priorite, meta: { titre: `Tâche : ${titre}`.slice(0, 80), tags: ["tâche"] }, analyser: false }, "Tâche inspirée");
       await c.b.lier(src.id, id, "inspire");
       c.b.selectionner([id]);
       c.b.toast("Tâche notée et reliée à sa source. Rien n'est confié à un agent : « Lancer une mission » le fait.");
@@ -172,14 +191,31 @@ export const commandesCartes: Commande<ContexteBoard>[] = [
       if (r) c.b.toast(verdict === "pret" ? "Verdict enregistré : livrable prêt." : "Verdict enregistré : corrections demandées. Rien n'est relancé automatiquement.");
     },
   })),
-  { id: "carte.compacte", libelle: (c) => (un(c)?.meta.compact ? "Taille normale" : "Vignette compacte"), icone: Minimize2, categorie: "Carte", niveau: "ecriture",
-    emplacements: ["menu"], disponible: (c) => !enLecture(c) && cartes(c).length === 1 && c.selection.length === 1,
-    raison: (c) => raisonLecture(c) ?? RAISON_UNE_CARTE,
+  { id: "carte.compacte", libelle: (c) => toutesCompactes(c)
+      ? (c.selection.length > 1 ? "Restaurer les tailles des cartes" : "Taille normale")
+      : (c.selection.length > 1 ? "Réduire en vignettes" : "Vignette compacte"),
+    icone: Minimize2, categorie: "Carte", niveau: "ecriture", emplacements: ["menu"], motsCles: "compact réduire taille restaurer vignettes",
+    concerne: seulementCartes,
+    disponible: (c) => !enLecture(c) && seulementCartes(c) && !c.selection.some(o => o.verrouille),
+    raison: (c) => raisonSelection(c) ?? (seulementCartes(c)
+      ? "Déverrouille les cartes sélectionnées avant de les redimensionner" : "Sélectionne uniquement des cartes pour changer leur format"),
     executer: (c) => {
-      const o = un(c)!;
-      const [largeur, hauteur] = TAILLES[o.type]?.defaut ?? [408, 320];
-      return c.b.modifier([{ id: o.id, champs: o.meta.compact ? { meta: { ...o.meta, compact: false }, largeur, hauteur }
-        : { meta: { ...o.meta, compact: true }, largeur: 240, hauteur: 96 } }], "Format de la carte");
+      // Une sélection mixte se réduit en un geste, sans écraser les tailles des vignettes existantes.
+      const restaurer = toutesCompactes(c);
+      const cibles = restaurer ? c.selection : c.selection.filter(o => !o.meta.compact);
+      const libelle = cibles.length > 1 ? "Format des cartes" : "Format de la carte";
+      // Une carte peut avoir changé entre l’ouverture du menu et l’envoi de son lot.
+      const appliquer = (cartes: ObjetBoard[]) => c.b.modifier(cartes.flatMap(({ id }) => {
+        const o = c.b.objet(id);
+        if (!o || o.verrouille || TYPES_TABLEAU.has(o.type) || !!o.meta.compact !== restaurer) return [];
+        return [{ id, champs: formatCarte(o) }];
+      }), libelle);
+      // board.mettre_a_jour_lot accepte au plus 500 modifications par requête.
+      const lot = 500;
+      if (cibles.length <= lot) return appliquer(cibles);
+      return c.b.grouper(libelle, async () => {
+        for (let i = 0; i < cibles.length; i += lot) await appliquer(cibles.slice(i, i + lot));
+      });
     } },
   { id: "carte.sortirDuDossier", libelle: "Sortir du dossier", categorie: "Carte", niveau: "ecriture",
     disponible: (c) => !enLecture(c) && Boolean(un(c)?.parent_id),

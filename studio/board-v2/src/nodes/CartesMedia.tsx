@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState } from "react";
 import type { Node, NodeProps } from "@xyflow/react";
 import { Maximize, Pause, Play } from "lucide-react";
+import { useNiveauDetail } from "../board/detail";
 import type { DonneesNoeud } from "../types";
 import { duree, extension, taille } from "../lib/format";
 import { annoncerLecture, formeOnde, surAutreLecture, useVisible } from "../lib/medias";
@@ -30,7 +31,9 @@ export const AudioNode = memo(function AudioNode({ data, selected }: P) {
   const src = a?.url ?? (o.meta.demo_src as string | undefined);
   const audio = useRef<HTMLAudioElement>(null);
   const toile = useRef<HTMLCanvasElement>(null);
-  const [ref, visible] = useVisible<HTMLDivElement>();
+  const niveau = useNiveauDetail();
+  const deploye = !o.meta.compact && niveau === 0;
+  const [ref, visible] = useVisible<HTMLDivElement>(deploye);
   const [lecture, setLecture] = useState(false);
   const [t, setT] = useState(0);
   const [total, setTotal] = useState(a?.meta.duree ?? 0);
@@ -40,8 +43,8 @@ export const AudioNode = memo(function AudioNode({ data, selected }: P) {
 
   useEffect(() => surAutreLecture(o.id, () => audio.current?.pause()), [o.id]);
   useEffect(() => {
-    if (visible && src) formeOnde(src).then(setPics);
-  }, [visible, src]);
+    if (visible && src && deploye) formeOnde(src).then(setPics);
+  }, [visible, src, deploye]);
   useEffect(() => {
     const c = toile.current;
     if (!c || !pics) return;
@@ -66,7 +69,7 @@ export const AudioNode = memo(function AudioNode({ data, selected }: P) {
       g.roundRect(i * pas + pas * 0.25, (h - bh) / 2, Math.max(1.5, pas * 0.5), bh, 2);
       g.fill();
     });
-  }, [pics, t, total]);
+  }, [pics, t, total, deploye]);
 
   const basculer = async () => {
     const m = audio.current;
@@ -96,7 +99,7 @@ export const AudioNode = memo(function AudioNode({ data, selected }: P) {
         <BadgePriorite p={o.priorite} />
         <div style={{ flex: 1, minWidth: 0 }}>
           <div className="titre-carte">{o.meta.titre || a?.nom || "Audio"}</div>
-          <div className="meta-carte tab-num">{[a && extension(a.mime, a.nom), duree(total), a && taille(a.taille)].filter(Boolean).join(" · ")}</div>
+          <div className="meta-carte tab-num">{[a && extension(a.mime, a.nom), a && taille(a.taille)].filter(Boolean).join(" · ")}</div>
         </div>
         <MenuCarte objet={o} />
       </div>

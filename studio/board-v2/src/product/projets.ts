@@ -1,3 +1,4 @@
+import { dimensions } from "../nodes/formats";
 import { ErreurApi, poster, type Source } from "../api";
 import { listerSourcesDemo, sourceProjetDemo } from "../fichiers/global-demo";
 import type { EspaceBoard } from "../types";
@@ -51,7 +52,7 @@ export async function creerProjet(source: Source, nom: string, brief: string): P
   const cible = sourceProjetDemo(source, espace);
   const objet_id = await cible.creer({
     type: "note", meta: { titre: "Brief du projet" }, contenu: brief.trim(),
-    x: 180, y: 160, largeur: 420, hauteur: 320, analyser: false,
+    x: 180, y: 160, ...dimensions("note"), analyser: false,
   });
   return { espace, objet_id };
 }

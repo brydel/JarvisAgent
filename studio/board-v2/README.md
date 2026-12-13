@@ -55,6 +55,16 @@ Sur `/v2/?demo=1&vue=board`, la simulation dépose une note et ses liens en mém
 
 Après compilation, `npx playwright test capture-rapide.spec.ts brief-selection.spec.ts canevas.spec.ts` vérifie les gestes, le dialogue et la persistance dans un serveur de test isolé. Pour mesurer la fluidité sur la scène de démonstration, exécuter `npx playwright test /perf.spec.ts` séparément.
 
+## Cartes adaptatives
+
+Dans la [démo du Board](/v2/?demo=1&vue=board), sélectionne une photo pour lire ses dimensions ou agrandis la carte d’une mission pour voir ses étapes. La taille de la carte détermine les détails visibles. Le zoom du canevas conserve la disposition. Les nouveaux formats s’appliquent à la création, les cartes enregistrées gardent leurs dimensions.
+
+- Dans **Actions de la carte**, choisis **Vignette compacte** (240 × 96) puis **Taille normale** pour retrouver exactement la taille précédente, même après rechargement d’un projet enregistré.
+- Pour un groupe, ouvre le menu de la sélection et choisis **Réduire en vignettes**. Si certaines cartes étaient déjà réduites, elles conservent leur taille de départ. **Restaurer les tailles des cartes** agit sur une sélection de vignettes. Les cartes verrouillées et le mode lecture empêchent le changement de format.
+- Survole une connexion ou utilise la touche Tab pour lire son libellé. Les blocages restent visibles. Sur la mission, la prochaine action et la progression restent lisibles sans ouvrir la fiche.
+
+Après compilation, `npx playwright test cartes-adaptatives.spec.ts` contrôle les formats, la restauration, les verrouillages et le cadrage mobile.
+
 ## Fiches de cartes
 
 Dans la [démo du Board](/v2/?demo=1&vue=board&carte=BO-demo-note), la **Note de cadrage** est déjà sélectionnée. Choisis **Fiche**, utilise le menu de la carte ou appuie sur `Ctrl/Cmd + Entrée` depuis le canevas.

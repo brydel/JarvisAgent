@@ -53,7 +53,7 @@ export interface ServicesBoard {
   cadrer(zone: Boite, marge?: number): void;
   /** amène la zone dans la vue si elle est hors champ, sans changer le zoom */
   montrer(zone: Boite): void;
-  centreVue(): Point;
+  centreVue(taille?: { largeur: number; hauteur: number }): Point;
   /* ---- dialogues et ingestion ---- */
   toast(texte: string, options?: OptionsToast): void;
   ouvrirFiche(id: string): void;

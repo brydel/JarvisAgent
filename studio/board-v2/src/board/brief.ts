@@ -106,7 +106,7 @@ const droite = (o: ObjetBoard) => o.x + (o.largeur || TAILLES[o.type]?.defaut[0]
 const bas = (o: ObjetBoard) => o.y + (o.hauteur || TAILLES[o.type]?.defaut[1] || 300);
 type Intervalle = [number, number];
 
-/** Fusionne les intervalles ouverts qui empêchent de poser le coin supérieur gauche de la mission. */
+/** Fusionne les intervalles ouverts qui empêchent de poser le coin supérieur gauche de la carte. */
 function bornesLibres(intervalles: Intervalle[], origine: number): Intervalle {
   intervalles.sort((a, b) => a[0] - b[0]);
   let debut = -Infinity, fin = -Infinity;
@@ -125,12 +125,18 @@ export function placerMission(sources: ObjetBoard[], objets: ObjetBoard[], centr
   const x = sources.length ? Math.ceil(Math.max(...sources.map(droite)) + 88) : Math.round(centre.x - LARGEUR / 2);
   const milieu = sources.length ? (Math.min(...sources.map(o => o.y)) + Math.max(...sources.map(bas))) / 2 : centre.y;
   const y = Math.round(milieu - HAUTEUR / 2);
+  return placerCarte(objets, { x, y, largeur: LARGEUR, hauteur: HAUTEUR }, sources.length > 0);
+}
+
+/** Réserve le rectangle complet, même pendant l'animation qui cadre le premier ajout. */
+export function placerCarte(objets: readonly ObjetBoard[], zone: { x: number; y: number; largeur: number; hauteur: number }, ancree = false) {
+  const { x, y, largeur, hauteur } = zone;
   const colonnes: Intervalle[] = [], lignes: Intervalle[] = [];
   let occupe = false;
   for (const o of objets) {
     if (o.parent_id || o.type === "cadre" || o.type === "trait" || o.type === "fleche") continue;
-    const gauche = Math.floor(o.x - LARGEUR - MARGE), fin = Math.ceil(droite(o) + MARGE);
-    const haut = Math.floor(o.y - HAUTEUR - MARGE), fond = Math.ceil(bas(o) + MARGE);
+    const gauche = Math.floor(o.x - largeur - MARGE), fin = Math.ceil(droite(o) + MARGE);
+    const haut = Math.floor(o.y - hauteur - MARGE), fond = Math.ceil(bas(o) + MARGE);
     if (gauche < x && x < fin) lignes.push([haut, fond]);
     if (haut < y && y < fond) colonnes.push([gauche, fin]);
     if (gauche < x && x < fin && haut < y && y < fond) occupe = true;
@@ -138,7 +144,7 @@ export function placerMission(sources: ObjetBoard[], objets: ObjetBoard[], centr
   if (!occupe) return { x, y };
   const [avant, apres] = bornesLibres(colonnes, x);
   const [dessus, dessous] = bornesLibres(lignes, y);
-  const libreX = !sources.length && x - avant < apres - x ? avant : apres;
+  const libreX = !ancree && x - avant < apres - x ? avant : apres;
   const libreY = y - dessus < dessous - y ? dessus : dessous;
   return Math.abs(libreX - x) <= Math.abs(libreY - y) ? { x: libreX, y } : { x, y: libreY };
 }

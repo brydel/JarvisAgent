@@ -6,6 +6,7 @@ import type { DonneesNoeud } from "../types";
 import { extension, taille } from "../lib/format";
 import { useVisible } from "../lib/medias";
 import { CardShell, Tags } from "./CardShell";
+import "./formats.css";
 import { useActions } from "./contexte";
 
 type P = NodeProps<Node<DonneesNoeud>>;
@@ -47,6 +48,9 @@ export const LienNode = memo(function LienNode({ data, selected }: P) {
   const m = o.meta;
   const image = m.apercu_image?.url ?? (m.demo_src as string | undefined);
   const url = m.url || o.contenu;
+  let domaine = "";
+  try { domaine = new URL(url).hostname.replace(/^www\./, ""); } catch { /* Adresse incomplète. */ }
+  const titre = m.titre && m.titre !== url ? m.titre : domaine || "Lien";
   return (
     <CardShell objet={o} selected={selected} sources={data.sources} classe="c-lien">
       <div className={`apercu${image ? "" : " repli"}`}>
@@ -63,11 +67,11 @@ export const LienNode = memo(function LienNode({ data, selected }: P) {
             : <Link2 size={20} />}
         </span>
         <div style={{ minWidth: 0 }}>
-          <div className="titre-carte">{m.titre || m.hote || url}</div>
-          <div className="url">{url}</div>
+          <div className="titre-carte">{titre}</div>
+          {domaine && titre !== domaine && <div className="url">{domaine}</div>}
         </div>
         {m.description && <div className="desc">{m.description}</div>}
-        {m.apercu_erreur && <div className="desc">Aperçu indisponible : {m.apercu_erreur}</div>}
+        {m.apercu_erreur && <div className="desc lien-erreur" title={m.apercu_erreur}>Aperçu indisponible</div>}
       </div>
       <div className="tags-lien"><Tags tags={m.tags} /></div>
     </CardShell>
@@ -119,8 +123,9 @@ function PagesPdf({ url, demo }: { url: string; demo?: string[] }) {
 export const PdfNode = memo(function PdfNode({ data, selected }: P) {
   const o = data.objet;
   const a = o.asset;
+  const pdf = o.type === "pdf" || a?.mime === "application/pdf";
   return (
-    <CardShell objet={o} selected={selected} sources={data.sources} classe="c-pdf">
+    <CardShell objet={o} selected={selected} sources={data.sources} classe={pdf ? "c-pdf" : "c-pdf c-document"}>
       <div className="haut">
         <span className="icone-tuile"><FileText /></span>
         <div style={{ minWidth: 0 }}>
@@ -129,12 +134,12 @@ export const PdfNode = memo(function PdfNode({ data, selected }: P) {
           {o.meta.description && <div className="meta-carte" style={{ marginTop: 4 }}>{o.meta.description}</div>}
         </div>
       </div>
-      {a && <PagesPdf url={a.url} demo={o.meta.demo_pages} />}
+      {a && pdf && <PagesPdf url={a.url} demo={o.meta.demo_pages} />}
       <div className="tags">
         {(o.meta.tags ?? []).slice(0, 2).map((t) => <span key={t} className="tag">#{t}</span>)}
         {(o.meta.tags?.length ?? 0) > 2 && <span className="tag plus">+{(o.meta.tags?.length ?? 0) - 2}</span>}
         {a && (
-          <a className="ouvrir-site nodrag" href={a.url} target="_blank" rel="noopener noreferrer" aria-label="Ouvrir le PDF"
+          <a className="ouvrir-site nodrag" href={a.url} target="_blank" rel="noopener noreferrer" aria-label={pdf ? "Ouvrir le PDF" : "Ouvrir le document"}
             style={{ marginLeft: "auto" }}><ExternalLink size={20} /></a>
         )}
       </div>
@@ -151,7 +156,7 @@ export const DossierNode = memo(function DossierNode({ data, selected }: P) {
     : enfants.map((e) => e.asset?.vignette_url ?? (e.asset?.famille === "image" ? e.asset.url : null)).filter((x): x is string => Boolean(x));
   const total = (o.meta.demo_elements as number | undefined) ?? enfants.length;
   return (
-    <CardShell objet={o} selected={selected} sources={data.sources} classe="c-dossier">
+    <CardShell objet={o} selected={selected} sources={data.sources} classe="c-dossier" nombreEnfants={total}>
       <div className="haut-dossier">
         <svg className="icone-dossier" viewBox="0 0 42 34" aria-hidden="true">
           <path d="M2 6a4 4 0 0 1 4-4h10l4 4h16a4 4 0 0 1 4 4v18a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4Z" style={{ fill: "var(--border-strong)" }} />

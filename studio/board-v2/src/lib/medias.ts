@@ -17,12 +17,12 @@ export function surAutreLecture(id: string, pause: () => void) {
 }
 
 /** Vrai dès que l'élément a été visible (puis reste vrai : on ne refait pas le travail). */
-export function useVisible<T extends Element>(): [React.RefObject<T | null>, boolean] {
+export function useVisible<T extends Element>(actif = true): [React.RefObject<T | null>, boolean] {
   const ref = useRef<T | null>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
     const el = ref.current;
-    if (!el || visible) return;
+    if (!actif || !el || visible) return;
     if (typeof IntersectionObserver === "undefined") {
       setVisible(true);
       return;
@@ -35,7 +35,7 @@ export function useVisible<T extends Element>(): [React.RefObject<T | null>, boo
     }, { rootMargin: "200px" });
     io.observe(el);
     return () => io.disconnect();
-  }, [visible]);
+  }, [visible, actif]);
   return [ref, visible];
 }
 

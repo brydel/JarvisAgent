@@ -217,18 +217,33 @@ export function Canevas({ source, etat, b, filtre, priorite, recherche, selectio
   const margeInitiale = matchMedia("(max-width: 900px)").matches
     ? { top: "80px", right: "16px", bottom: "80px", left: "16px" } as const : MARGE_VUE;
   const vueInitiale: Viewport = source.demo ? { x: 0, y: ZONE_LIBRE.top - 12, zoom: 0.8 } : { x: ZONE_LIBRE.left, y: ZONE_LIBRE.top, zoom: 0.8 };
-  // La scène est chargée après le montage de React Flow. Sur téléphone, cadrer
-  // une seule fois la première photo sans déplacer la vue pendant une édition.
+  const section = useRef<HTMLElement>(null);
+  // La démo s’ouvre sur la colonne photo, mission, vidéo sur petit écran.
+  // Adapter uniquement le cadrage initial pour ne pas interrompre une édition.
   const entree = useRef(false);
   useEffect(() => {
     if (entree.current || !source.demo || !etat || !rf.viewportInitialized) return;
     entree.current = true;
-    if (innerWidth > 540 || etat.objets.length <= 1 || etat.objets.length > 100 || selection.length) return;
+    if (etat.objets.length <= 1 || etat.objets.length > 100 || selection.length) return;
     const photo = etat.objets.find(o => o.id === "BO-demo-image");
     if (!photo || !estVisible(photo, filtre, priorite, recherche)) return;
-    const zoom = Math.min(0.8, (innerWidth - 32) / photo.largeur);
+    // Seule la scène d’accueil est cadrée. La géométrie reste celle des nœuds,
+    // y compris après un déplacement ou un redimensionnement manuel.
+    if (innerWidth > 540) {
+      const scene = section.current;
+      if (!scene) return;
+      const marge = innerWidth > 900 ? 104 : 20;
+      const largeur = scene.clientWidth - marge - 24;
+      const hauteur = scene.clientHeight - 86 - (minicarte && innerWidth > 900 ? 110 : 24);
+      const zoom = Math.max(0.67, Math.min(0.80, largeur / 1211, hauteur / 726));
+      const x = marge + Math.max(0, (largeur - 1211 * zoom) / 2) - 144 * zoom;
+      void rf.setViewport({ x, y: 80 - 36 * zoom, zoom });
+      return;
+    }
+    const mission = etat.objets.find(o => o.id === "BO-demo-mission");
+    const zoom = Math.min(0.8, (innerWidth - 32) / Math.max(photo.largeur, mission?.largeur ?? 0));
     void rf.setViewport({ x: innerWidth / 2 - (photo.x + photo.largeur / 2) * zoom, y: 78 - photo.y * zoom, zoom });
-  }, [etat, source.demo, rf, filtre, priorite, recherche, selection]);
+  }, [etat, source.demo, rf, filtre, priorite, recherche, selection, minicarte]);
   const direct = OUTILS_DIRECTS.has(outil);
   const enPresentation = presentation !== null;
   const manipulable = outil === "selection" && !enPresentation;
@@ -237,7 +252,6 @@ export function Canevas({ source, etat, b, filtre, priorite, recherche, selectio
   // présentation : la diapositive est recadrée quand le canevas change de taille (barres masquées, plein écran,
   // fenêtre redimensionnée) — sinon elle resterait cadrée pour l'ancienne mise en page
   const diapo = presentation !== null ? cadres[presentation] : undefined;
-  const section = useRef<HTMLElement>(null);
   const zen = useUi((e) => e.zen);
   const saisir = useCallback(() => {
     const rect = section.current!.getBoundingClientRect();

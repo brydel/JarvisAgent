@@ -3,7 +3,7 @@ import { memo, useState } from "react";
 import {
   BaseEdge, EdgeLabelRenderer, Position, getBezierPath, useInternalNode, useReactFlow, type Edge, type EdgeProps, type InternalNode,
 } from "@xyflow/react";
-import { ArrowRightToLine, CircleCheck, CircleDashed, Lock, X } from "lucide-react";
+import { ArrowRightToLine, CircleCheck, CircleDashed, Link2, Lock, X } from "lucide-react";
 import { contourDe } from "../outils/fleche";
 import { pointSurContour } from "../outils/geometrie";
 import { etiquetteParlante, libelleUtile, type EtatFleche, type LectureFleche } from "../relations/effets";
@@ -115,7 +115,7 @@ export const RelationEdge = memo(function RelationEdge({ id, source, target, dat
   const parlante = etiquetteParlante(etat);
   // le libellé de l'humain n'est répété que s'il dit autre chose que l'effet
   const libelle = parlante && lecture ? libelleUtile(data.libelle, lecture, rendu.nom) : data.libelle;
-  const aide = [lecture?.detail, data.auteur === "jarvis" ? "Relation tracée par Jarvis. Faux ? Sélectionne-la et retire-la." : ""].filter(Boolean).join(" ");
+  const aide = [data.libelle, lecture?.detail, data.auteur === "jarvis" ? "Relation tracée par Jarvis. Faux ? Sélectionne-la et retire-la." : ""].filter(Boolean).join(" ");
   return (
     <>
       <BaseEdge id={id} path={chemin} markerEnd={markerEnd} interactionWidth={18} className={`relation etat-${etat}`}
@@ -124,7 +124,11 @@ export const RelationEdge = memo(function RelationEdge({ id, source, target, dat
       {/* sous 35 % de zoom une étiquette ferait moins de 6 px : la couleur et le tracé de la flèche suffisent */}
       {!data.estompe && (niveau === 0 || edition) && (data.libelle || edition || selected || parlante) && (
         <EdgeLabelRenderer>
-          <div key={etat} className={`etiquette-lien nodrag nopan etat-${etat}${data.auteur === "jarvis" ? " par-jarvis" : ""}`}
+          <div key={etat} tabIndex={edition ? -1 : 0} onKeyDown={e => {
+            if (e.key === "Enter" && !edition && e.target === e.currentTarget) {
+              e.preventDefault(); e.stopPropagation(); setValeur(data.libelle); setEdition(true);
+            }
+          }} className={`etiquette-lien nodrag nopan${!edition && !selected && etat !== "bloquante" ? " discrete" : ""} etat-${etat}${data.auteur === "jarvis" ? " par-jarvis" : ""}`}
             title={aide || undefined} data-etat={etat} role="note" aria-label={lecture ? `${lecture.libelle} — ${lecture.detail}` : undefined}
             style={{ transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px)`, color: couleur, borderColor: couleur }}
             onDoubleClick={() => {
@@ -143,7 +147,7 @@ export const RelationEdge = memo(function RelationEdge({ id, source, target, dat
                   if (e.key === "Escape") setEdition(false);
                 }} />
             ) : <>
-              {Etat && <Etat size={16} aria-hidden />}
+              {Etat ? <Etat size={16} aria-hidden /> : <Link2 size={16} aria-hidden/>}
               {data.auteur === "jarvis" && <span className="trace-par" title="Tracé par Jarvis">Jarvis ·</span>}
               {/* le libellé de l'humain d'abord ; l'effet du moment est toujours dit (jamais remplacé par lui) */}
               {libelle && <span>{libelle}</span>}

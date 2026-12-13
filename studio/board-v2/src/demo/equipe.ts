@@ -1,3 +1,4 @@
+import { dimensions } from "../nodes/formats";
 import type { Inspection } from "../api";
 import { placerMission } from "../board/brief";
 import type { DemandeMission } from "../components/DialogueMission";
@@ -35,7 +36,7 @@ export function creerEquipeDemo(demande: DemandeMission, equipe: Profil[], espac
   };
   let z = objets.reduce((max, o) => Math.max(max, o.z), 0);
   const base = {
-    espace, largeur: 452, hauteur: 362, priorite: demande.priorite, asset_id: null, parent_id: null,
+    espace, ...dimensions("mission"), priorite: demande.priorite, asset_id: null, parent_id: null,
     verrouille: 0, version: 1, cree, maj: cree,
   };
   const carte: ObjetBoard = {
@@ -66,7 +67,7 @@ export function creerEquipeDemo(demande: DemandeMission, equipe: Profil[], espac
     detail.artefacts.push({ id: id("AR"), tache_id: tache.id, fournisseur: "factice", factice: 1, revue: "acceptee", contenu });
     const position = placerMission([carte], [...objets, ...livrables], { x, y });
     const livrable: ObjetBoard = {
-      ...base, ...position, id: id("BO"), z: ++z, type: "note", contenu, mission_id: null, auteur: "jarvis",
+      ...base, ...dimensions("note"), ...position, id: id("BO"), z: ++z, type: "note", contenu, mission_id: null, auteur: "jarvis",
       meta: { titre: libelle + " — " + Array.from(objectif).slice(0, 70).join(""), livrable_de: missionId, tache_livrable: tache.id },
     };
     livrables.push(livrable);

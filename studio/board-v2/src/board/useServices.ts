@@ -49,6 +49,20 @@ export function inverseDe(o: ObjetBoard | undefined, champs: ChampsObjet): Champ
   return inverse as ChampsObjet;
 }
 
+/** Une écriture de métadonnées remplace l'objet entier sur le serveur. Lors d'un Ctrl+Z ou
+ * d'un rétablissement, ne rejouer que les clés du geste, pour garder les aperçus arrivés depuis. */
+function rejouerModification(m: Modification, opposee: Modification, actuel?: ObjetBoard): Modification {
+  const cible = m.champs.meta, origine = opposee.champs.meta;
+  if (!cible || !origine || !actuel) return m;
+  const valeurs = new Map(Object.entries(actuel.meta));
+  for (const cle of new Set([...Object.keys(origine), ...Object.keys(cible)])) {
+    if (Object.is(origine[cle], cible[cle])) continue;
+    if (Object.hasOwn(cible, cle)) valeurs.set(cle, cible[cle]);
+    else valeurs.delete(cle);
+  }
+  return { ...m, champs: { ...m.champs, meta: Object.fromEntries(valeurs) } };
+}
+
 export function useServices(e: Entrees): ServicesBoard {
   const entrees = useRef(e);
   entrees.current = e;
@@ -65,7 +79,9 @@ export function useServices(e: Entrees): ServicesBoard {
       const jouer = async (liste: Modification[]) => (await file.modifier(liste)).some((r) => r.ok);
       // entrée posée AU MOMENT DU GESTE (Ctrl+Z fonctionne avant la réponse du serveur : son écriture attend son tour
       // dans la file) et retirée si le serveur refuse tout
-      const entree = { libelle, annuler: () => jouer(inverse), refaire: () => jouer(mods) };
+      const rejouer = (cibles: Modification[], opposees: Modification[]) =>
+        jouer(cibles.map((m, i) => m.champs.meta ? rejouerModification(m, opposees[i]!, objet(m.id)) : m));
+      const entree = { libelle, annuler: () => rejouer(inverse, mods), refaire: () => rejouer(mods, inverse) };
       historique.ajouter(entree);
       if (!(await jouer(mods))) historique.retirer(entree);
     };
@@ -223,9 +239,14 @@ export function useServices(e: Entrees): ServicesBoard {
         const visible = zone.x >= hg.x && zone.y >= hg.y && zone.x + zone.largeur <= bd.x && zone.y + zone.hauteur <= bd.y;
         if (!visible) void rf.setCenter(zone.x + zone.largeur / 2, zone.y + zone.hauteur / 2, { zoom: rf.getZoom(), duration: duree(220) });
       },
-      centreVue: (): Point => {
+      centreVue: (taille): Point => {
         const r = document.querySelector(".canevas")?.getBoundingClientRect();
-        const p = E().rf.screenToFlowPosition({ x: (r?.left ?? 0) + (r?.width ?? 800) / 2 - 200, y: (r?.top ?? 0) + (r?.height ?? 600) / 2 - 150 });
+        const x = (r?.left ?? 0) + (r?.width ?? 800) / 2, y = (r?.top ?? 0) + (r?.height ?? 600) / 2;
+        if (taille) {
+          const milieu = E().rf.screenToFlowPosition({ x, y });
+          return { x: Math.round(milieu.x - taille.largeur / 2), y: Math.round(milieu.y - taille.hauteur / 2) };
+        }
+        const p = E().rf.screenToFlowPosition({ x: x - 200, y: y - 150 });
         // décalé tant qu'une carte occupe déjà l'emplacement : les ajouts successifs ne s'empilent pas
         const objets = E().store.lire().objets;
         for (let i = 0; i < 60 && objets.some((o) => !o.parent_id && Math.abs(o.x - p.x) < 36 && Math.abs(o.y - p.y) < 36); i++) {
