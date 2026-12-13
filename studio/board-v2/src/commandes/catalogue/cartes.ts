@@ -1,7 +1,7 @@
 // Cartes intelligentes : chaque type de carte déclare ici ses actions contextuelles. Elles apparaissent dans la barre
 // flottante au-dessus de la sélection et dans le menu contextuel, et restent trouvables dans la palette.
 // Aucune de ces actions ne lance un agent ni un effet externe sans que le libellé le dise.
-import { GitFork, BookOpen, FileCheck2, FileWarning, ImageDown, Link2, ListTodo, Minimize2, PanelRight, ScanSearch, Spline, ThumbsUp, Trash2 } from "lucide-react";
+import { GitFork, BookOpen, FileCheck2, FileWarning, ImageDown, Link2, ListTodo, Minimize2, PanelRight, ScanSearch, Spline, ThumbsUp, Trash2, Workflow } from "lucide-react";
 import { cartesProches, estLivrable } from "../../cartes/etat";
 import { COULEURS, type NomCouleur } from "../../etat/ui";
 import { TAILLES } from "../../nodes/contexte";
@@ -238,13 +238,22 @@ export const commandesCartes: Commande<ContexteBoard>[] = [
   ...couleurs,
   ...epaisseurs,
   { id: "relation.connexions", libelle: "Connexions", icone: GitFork, categorie: "Carte", niveau: "lecture",
-    emplacements: ["menu"], motsCles: "condition automatisation règle si sinon branche relier contexte flux",
+    emplacements: ["menu"], motsCles: "condition règle si sinon branche relier contexte flux",
     concerne: (c) => c.lien ? peutBrancher(c) : !!un(c) && sourceEligible(un(c)!),
     disponible: (c) => !enLecture(c) && (!c.lien || peutBrancher(c)),
     raison: (c) => raisonLecture(c) ?? "Cette relation doit conserver son effet. Choisis une relation simple ou Alimente.",
     executer: (c) => {
       const o = un(c);
       c.b.ouvrirAiguillage(c.lien?.source_id ?? (o && sourceEligible(o) ? o.id : undefined), c.lien?.cible_id);
+    } },
+  { id: "carte.automatisations", libelle: "Automatisations", icone: Workflow, categorie: "Carte", niveau: "lecture",
+    emplacements: ["menu"], motsCles: "automatiser étapes déclencheur conditions agents validation",
+    concerne: (c) => !c.lien && !!un(c) && sourceEligible(un(c)!),
+    disponible: (c) => !enLecture(c) && !c.lien,
+    raison: raisonLecture,
+    executer: (c) => {
+      const o = un(c);
+      c.b.ouvrirAutomatisations(o && sourceEligible(o) ? o.id : undefined);
     } },
   ...relations,
   { id: "relation.supprimer", libelle: "Supprimer la relation", icone: Trash2, categorie: "Carte", niveau: "ecriture", emplacements: ["menu"],

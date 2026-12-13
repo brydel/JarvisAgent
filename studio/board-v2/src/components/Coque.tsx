@@ -2,7 +2,7 @@ import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { useStore } from "@xyflow/react";
 import {
   GitFork, ChevronDown, ClipboardPaste, Ellipsis, File, Grid3x3, ListFilter, Image as IconeImage,
-  Folder, Link2, Maximize, Minus, Mic, PenLine, Plus, Presentation, Rocket, Type, Upload, Video,
+  Folder, Link2, Maximize, Minus, Mic, PenLine, Plus, Presentation, Rocket, Type, Upload, Video, Workflow,
 } from "lucide-react";
 import { BoutonCommande, useCommandes } from "../commandes/react";
 
@@ -42,7 +42,7 @@ export const SousBarre = memo(function SousBarre({ compteurs, filtre, setFiltre,
   return (
     <div className="subbar">
       <div ref={zoneFiltres} className={`zone-filtres${filtresOuverts ? " ouverte" : ""}`}>
-        <button type="button" className="filtres-replies" aria-expanded={filtresOuverts} aria-controls="liste-filtres"
+        <button type="button" className="filtres-replies" data-actif={filtre !== "tous" || !!priorite} aria-expanded={filtresOuverts} aria-controls="liste-filtres"
           aria-label={`Filtrer : ${filtreActif?.nom ?? "Tous"}${priorite ? `, priorité ${priorite}` : ""}`} onClick={() => setFiltresOuverts((v) => !v)}>
           <ListFilter size={16} aria-hidden /><span>{filtre === "tous" ? "Filtrer" : filtreActif?.nom}</span>
           {priorite && <span className={`badge-p ${priorite} doux`}>{priorite}</span>}<ChevronDown size={16} aria-hidden />
@@ -63,6 +63,10 @@ export const SousBarre = memo(function SousBarre({ compteurs, filtre, setFiltre,
         title="Connexions · Ajouter une condition" onClick={() => executer("relation.connexions", "bouton")}>
         <GitFork size={17} aria-hidden/><span>Connexions</span>
       </button>
+      <button type="button" aria-label="Automatisations" className="ouvrir-automatisations" aria-haspopup="dialog"
+        title="Automatisations" onClick={() => executer("carte.automatisations", "bouton")}>
+        <Workflow size={18} aria-hidden/>
+      </button>
       <div className="zoom" role="group" aria-label="Zoom">
         <BoutonCommande id="vue.zoomArriere"><Minus size={16} /></BoutonCommande>
         <output aria-live="polite">{Math.round(zoom * 100)}%</output>
@@ -71,7 +75,8 @@ export const SousBarre = memo(function SousBarre({ compteurs, filtre, setFiltre,
       <BoutonCommande id="vue.ajuster" classe="bouton-carre"><Maximize size={16} /></BoutonCommande>
       <BoutonCommande id="affichage.grille" classe="bouton-carre"><Grid3x3 size={16} /></BoutonCommande>
       <BoutonCommande id="presentation.demarrer" classe="bouton-carre"><Presentation size={16} /></BoutonCommande>
-      <button type="button" className="bouton-principal" title="Lancer une mission (Ctrl+Maj+M)" onClick={() => executer("mission.lancer", "bouton")}><Rocket aria-hidden size={16}/>Lancer une mission</button>
+      <button type="button" className="bouton-principal" aria-label="Lancer une mission" title="Lancer une mission (Ctrl+Maj+M)"
+        onClick={() => executer("mission.lancer", "bouton")}><Rocket aria-hidden size={16}/><span>Lancer une mission</span></button>
       {communaute}
     </div>
   );

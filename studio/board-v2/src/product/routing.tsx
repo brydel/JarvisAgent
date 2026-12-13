@@ -87,7 +87,7 @@ export const useStudioNavigation = () => useContext(Navigation);
 export function urlStudio(vue: Vue, extras: Record<string, string> = {}): URL {
   const u = new URL(location.href);
   u.searchParams.set("vue", vue);
-  for (const key of ["carte", "fil", "tour", "filtre", "q", "priorite", "agent", "ref", "fragment", "observation", "fichier", "sources", "journal", "session", "mission", "tentative", "etape", "evenement"]) {
+  for (const key of ["carte", "connexions", "automatisations", "fil", "tour", "filtre", "q", "priorite", "agent", "ref", "fragment", "observation", "fichier", "sources", "journal", "session", "mission", "tentative", "etape", "evenement"]) {
     u.searchParams.delete(key);
   }
   for (const [key, value] of Object.entries(extras)) u.searchParams.set(key, value);

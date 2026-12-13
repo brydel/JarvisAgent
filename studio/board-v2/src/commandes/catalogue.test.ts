@@ -59,7 +59,9 @@ function double(objets: ObjetBoard[], liens: LienBoard[] = []): Double {
     selectionner: (ids) => { d.selection = ids; }, inspecter: (id) => { d.journal.push(`inspecter:${id}`); },
     ajuster: () => { d.journal.push("ajuster"); }, zoomer: (f) => { d.journal.push(`zoomer:${f}`); }, zoomA: (z) => { d.journal.push(`zoomA:${z}`); },
     cadrer: (z) => { d.journal.push(`cadrer:${z.x},${z.y}`); }, montrer: (z) => { d.journal.push(`montrer:${z.x},${z.y}`); }, centreVue: () => ({ x: 0, y: 0 }),
-    toast: (t) => { d.toasts.push(t); }, ouvrirAiguillage: (id, cible) => { d.journal.push(`regle:${id}:${cible}`); }, ouvrirFiche: (id) => { d.journal.push(`fiche:${id}`); }, ouvrirMission: () => { d.journal.push("mission"); }, saisirLien: () => { d.journal.push("lien"); },
+    toast: (t) => { d.toasts.push(t); }, ouvrirAiguillage: (id, cible) => { d.journal.push(`regle:${id}:${cible}`); },
+    ouvrirAutomatisations: (id) => { d.journal.push(`automatisations:${id ?? "toutes"}`); },
+    ouvrirFiche: (id) => { d.journal.push(`fiche:${id}`); }, ouvrirMission: () => { d.journal.push("mission"); }, saisirLien: () => { d.journal.push("lien"); },
     choisirFichiers: (a) => { d.journal.push(`fichiers:${a}`); }, collerPressePapiers: async () => { d.journal.push("pressePapiers"); },
     contextualiser: (id) => { d.journal.push(`analyser:${id}`); }, exporterPng: async (ids, nom) => { d.journal.push(`png:${ids.join(",")}:${nom}`); },
     pleinEcran: async (actif) => { ui.definir({ pleinEcran: actif }); },
@@ -216,7 +218,7 @@ describe("catalogue des commandes du Board", () => {
   it("chaque commande a un identifiant « domaine.action », un libellé français et une catégorie", () => {
     const d = double([carte("A")]);
     const toutes = registre.toutes();
-    expect(toutes.length).toBe(114);  // Inclut les connexions conditionnelles.
+    expect(toutes.length).toBe(115);
     for (const c of toutes) {
       expect(c.id).toMatch(/^[a-z]+(\.[a-zA-Z0-9]+)+$/);
       expect(libelleDe(c, ctx(d, ["A"])).length).toBeGreaterThan(3);
@@ -350,6 +352,20 @@ describe("catalogue des commandes du Board", () => {
     expect(d.toasts[0]).toMatch(/1 carte proche par le vocabulaire/);
     await registre.executer("carte.proches", ctx(d, ["C"]));
     expect(d.toasts[1]).toBe("Aucune carte ne partage de mots avec celle-ci");
+  });
+
+  it("ouvre les automatisations depuis la palette ou une carte source unique, sans lancer de mission", async () => {
+    const d = double([carte("A"), carte("B", { type: "image" })]);
+    const id = "carte.automatisations";
+    expect(registre.disponibles(ctx(d), "palette").map(c => c.id)).toContain(id);
+    expect(registre.disponibles(ctx(d, ["A"]), "menu").map(c => c.id)).toContain(id);
+    await registre.executer(id, ctx(d), "palette");
+    await registre.executer(id, ctx(d, ["A"]), "menu");
+    await registre.executer(id, ctx(d, ["B"]), "bouton");
+    await registre.executer(id, ctx(d, ["A", "B"]), "palette");
+    d.b.ui.definir({ presentation: 0 });
+    expect(registre.disponible(id, ctx(d, ["A"]))).toBe(false);
+    expect(d.journal).toEqual(["automatisations:toutes", "automatisations:A", "automatisations:toutes", "automatisations:toutes"]);
   });
 
   it("relations : le type se choisit, il n'a pas d'effet métier ici", async () => {
