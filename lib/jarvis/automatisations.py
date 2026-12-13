@@ -260,10 +260,12 @@ def _action(c, tenant, espace, d, par, now):
         _avancer(c, e, "refusee", now, par=par)
         return
     _verifier_etape(c, o, instantane)
+    arguments = _arguments(e, instantane)
     if "calcul" in instantane:
         if action == "poursuivre":  # réservé à la remise locale, absent de CHAMPS_ACTION
             if not instantane.get("continu") or not e["etape"]:
                 raise MissionError("conflit", "La suite n’est plus autorisée.")
+            arguments["automatique"] = True
         elif action == "approuver_vague" and type(d["continu"]) is bool:
             if d["continu"] and (e["etape"] or instantane["plan"]["orchestre"]["autonomie"] != "parcours"):
                 raise MissionError("board", "Autorisez le parcours complet uniquement à la première vague.")
@@ -275,7 +277,7 @@ def _action(c, tenant, espace, d, par, now):
         moteur = etapes
     else:
         raise MissionError("board", "Cette action exige un parcours orchestré.")
-    mid = moteur.lancer(c, tenant, espace, o, execution_id=ident, now=now, **_arguments(e, instantane))
+    mid = moteur.lancer(c, tenant, espace, o, execution_id=ident, now=now, **arguments)
     _avancer(c, e, "en_cours", now, par=par, mission=mid, instantane=instantane)
 
 

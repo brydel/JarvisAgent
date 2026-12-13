@@ -135,6 +135,12 @@ class OrchestreTest(test_board_intelligence.Base):
         self.assertEqual(self.cr.tour()["etat"], "vide")
         self.assertEqual(self.capteur.appels, 5)
         self.assertEqual(len(mi.missions(self.org)), 3)
+        # Seule la première mission vient directement du clic humain.
+        vue = board.objets(self.org, "accueil")
+        cartes = {o["mission_id"]: o for o in vue["objets"] if o["type"] == "mission"}
+        liens = {l["cible_id"]: l for l in vue["liens"] if l["source_id"] == self.source}
+        self.assertEqual([cartes[mid]["auteur"] for mid in etat["missions"]], ["studio", "jarvis", "jarvis"])
+        self.assertEqual([liens[cartes[mid]["id"]]["auteur"] for mid in etat["missions"]], ["humain", "jarvis", "jarvis"])
 
     def test_un_essai_non_utilise_ne_se_transfere_pas_a_un_autre_role(self):
         self.execution(accord(self.preparer(), True))

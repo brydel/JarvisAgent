@@ -119,9 +119,9 @@ def documents(c, tenant: str, espace: str, o, *, plan: dict, calcul: dict, etape
 
 
 def lancer(c, tenant: str, espace: str, o, *, plan: dict, calcul: dict, etape: int, missions_ids: list[str],
-           execution_id: str, now: float) -> str:
+           execution_id: str, now: float, automatique: bool = False) -> str:
     """Dans la transaction de la décision, créer une seule mission pour la vague autorisée."""
     textes = documents(c, tenant, espace, o, plan=plan, calcul=calcul, etape=etape, missions_ids=missions_ids)
     objectif = f"{plan['nom']} · Vague {etape + 1}/{len(calcul['vagues'])}"
     return etapes.lancer_documents(c, tenant, espace, o, objectif=objectif, documents=textes, essais=calcul["essais"],
-                                   etape=etape, execution_id=execution_id, now=now)
+                                   etape=etape, execution_id=execution_id, now=now, automatique=automatique)

@@ -76,7 +76,8 @@ def lancer(c, tenant_id: str, espace: str, source, *, nom: str, roles: list[str]
 
 
 def lancer_documents(c, tenant_id: str, espace: str, source, *, objectif: str, documents: dict[str, str],
-                     etape: int, execution_id: str, now: float, essais: dict[str, int] | None = None) -> str:
+                     etape: int, execution_id: str, now: float, essais: dict[str, int] | None = None,
+                     automatique: bool = False) -> str:
     """Une mission par étape ou vague. Les rôles sont soumis ensemble au plafond du poste."""
     if source["verrouille"]:
         raise MissionError("verrouille", "Déverrouillez la carte source avant de démarrer l’étape.")
@@ -95,10 +96,11 @@ def lancer_documents(c, tenant_id: str, espace: str, source, *, objectif: str, d
     largeur, hauteur = missions.TAILLES_BOARD["mission"]
     depart = source["x"] + (source["largeur"] or 400) + 120 + etape * (largeur + 120)
     x, y = missions.place_libre(c, tenant_id, espace, depart, source["y"], largeur, hauteur)
-    oid = missions._inserer_objet(c, tenant_id, espace, "mission", "", auteur="studio", x=x, y=y,
+    auteur = "jarvis" if automatique else "studio"
+    oid = missions._inserer_objet(c, tenant_id, espace, "mission", "", auteur=auteur, x=x, y=y,
                                   largeur=largeur, hauteur=hauteur, priorite=source["priorite"],
                                   meta_txt=json.dumps({"execution_id": execution_id, "etape": etape}),
                                   mission_id=mission["mission_id"], now=now)
     board._inserer_lien(c, tenant_id, espace, source["id"], oid, libelle="Source de l’étape", style="defaut",
-                        par="studio:humain", now=now)
+                        par="jarvis:orchestre" if automatique else "studio:humain", now=now)
     return mission["mission_id"]
