@@ -24,14 +24,15 @@ ROLE_APP = "jarvis_app"
 ECRITURE = ("organisations", "reglages_tenant", "executants", "connexions", "missions", "taches", "tentatives",
             "approbations", "artefacts", "board_objets", "board_liens", "board_assets", "board_commentaires",
             "effets_outbox", "effets_inbox", "board_references", "board_reference_fragments", "board_reference_fichiers",
-            "board_relectures")  # effets différés (outbox / inbox) : écrits par le moteur
+            "board_relectures", "conversation_fils", "conversation_tours")
 FONCTIONS = ("jarvis_tenant_executant(TEXT)", "jarvis_tenants()", "jarvis_compte_connexion(TEXT)",
              "jarvis_adhesions(TEXT)")
 SCHEMA = Path(__file__).with_name("schema.sql")
 # ordre d'import (clés étrangères) : parents d'abord ; les comptes n'existent pas en SQLite
 ORDRE_IMPORT = ("organisations", "reglages_tenant", "executants", "connexions", "missions", "taches", "tentatives",
                 "approbations", "artefacts", "board_objets", "evenements", "board_liens", "board_assets",
-                "board_commentaires", "effets_outbox", "effets_inbox", "board_versions_texte")
+                "board_commentaires", "effets_outbox", "effets_inbox", "board_versions_texte",
+                "conversation_fils", "conversation_tours")
 
 
 def dossier_config() -> Path:
@@ -127,9 +128,9 @@ def migrer_depuis_sqlite(chemin: Path, base: str = "jarvis") -> dict:
             if conn.execute("SELECT COUNT(*) AS n FROM missions").fetchone()["n"]:
                 raise RuntimeError("la base PostgreSQL contient déjà des missions : migration refusée")
             for table in ORDRE_IMPORT:
-                if table == "board_versions_texte" and not src.execute(
+                if table in ("board_versions_texte", "conversation_fils", "conversation_tours") and not src.execute(
                         "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
-                    bilan[table] = 0  # ancienne installation sans historique
+                    bilan[table] = 0  # ancienne installation sans historique ou conversations
                     continue
                 lignes = [dict(r) for r in src.execute(f"SELECT * FROM {table}")]
                 if not lignes:

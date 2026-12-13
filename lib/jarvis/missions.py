@@ -184,6 +184,19 @@ CREATE TABLE IF NOT EXISTS board_assets (
 CREATE TABLE IF NOT EXISTS board_commentaires (
     id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, objet_id TEXT NOT NULL, auteur TEXT NOT NULL, texte TEXT NOT NULL,
     cree REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS conversation_fils (
+    id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES organisations(id), espace TEXT NOT NULL,
+    titre TEXT NOT NULL, maj REAL NOT NULL, UNIQUE (tenant_id, espace, id));
+CREATE INDEX IF NOT EXISTS conversation_fils_activite ON conversation_fils (tenant_id, espace, maj DESC, id DESC);
+CREATE TABLE IF NOT EXISTS conversation_tours (
+    id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, espace TEXT NOT NULL, fil TEXT NOT NULL,
+    mission_id TEXT NOT NULL UNIQUE REFERENCES missions(id), analyse_id TEXT NOT NULL UNIQUE REFERENCES taches(id),
+    question TEXT NOT NULL, role TEXT NOT NULL, sources TEXT NOT NULL, cree REAL NOT NULL,
+    tache_id TEXT REFERENCES board_objets(id), decision_id TEXT REFERENCES board_objets(id),
+    FOREIGN KEY (tenant_id, espace, fil) REFERENCES conversation_fils(tenant_id, espace, id));
+CREATE INDEX IF NOT EXISTS conversation_tours_fil ON conversation_tours (tenant_id, espace, fil, cree DESC, id DESC);
+CREATE INDEX IF NOT EXISTS conversation_tours_tache ON conversation_tours (tenant_id, espace, tache_id)
+    WHERE tache_id IS NOT NULL;
 """
 
 _SCHEMA += outbox.SCHEMA_SQLITE
@@ -472,7 +485,12 @@ def _clore_mission_si_finie(c: sqlite3.Connection, tenant_id: str, mission_id: s
     # qu'elle a échoué) — événement board_debloquee / board_dependance, dans la même transaction
     cartes = [r["id"] for r in c.execute("SELECT id FROM board_objets WHERE tenant_id=? AND mission_id=? AND type='mission' "
                                          "AND supprime=0", (tenant_id, mission_id))]
-    if cartes:
+    if not cartes:
+        # Une réponse tardive est une activité du fil, sans repousser une question plus récente dans le passé.
+        c.execute("UPDATE conversation_fils SET maj=? WHERE tenant_id=? AND maj<? AND id="
+                  "(SELECT fil FROM conversation_tours WHERE tenant_id=? AND mission_id=?)",
+                  (now, tenant_id, now, tenant_id, mission_id))
+    else:
         from . import board_relations
         for oid in board_relations.signaler_fin(c, tenant_id, cartes, now=now):
             outbox.enregistrer(c, tenant_id, "feed", {"type": "chef", "texte": f"Board : carte {oid} débloquée (mission "
@@ -1179,7 +1197,8 @@ def board_ajouter(tenant_id: str, espace: str, type_: str, contenu: str, *, aute
         if asset_id and not c.execute("SELECT 1 FROM board_assets WHERE id=? AND tenant_id=?",
                                       (asset_id, tenant_id)).fetchone():
             raise MissionError("inconnue", f"fichier inconnu : {asset_id}")
-        if mission_id and not c.execute("SELECT 1 FROM missions WHERE id=? AND tenant_id=?",
+        # Une discussion reste privée à son projet. Seule une promotion explicite en copie le texte choisi.
+        if mission_id and not c.execute("SELECT 1 FROM missions WHERE id=? AND tenant_id=? AND source<>'board-conversation'",
                                         (mission_id, tenant_id)).fetchone():
             raise MissionError("inconnue", f"mission inconnue : {mission_id}")
         oid = _inserer_objet(c, tenant_id, espace, type_, contenu, auteur=auteur, x=x, y=y, largeur=largeur,
