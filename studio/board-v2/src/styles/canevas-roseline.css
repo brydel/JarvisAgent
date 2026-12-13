@@ -50,19 +50,35 @@
   border: 1px solid var(--rl-bord); border-radius: 32px; background: var(--rl-panneau); padding: 10px 22px;
 }
 
-/* Accès aux connexions depuis le Board, même sans sélection. */
-.subbar .ouvrir-connexions {
+/* Accès aux connexions et aux automatisations, même sans sélection. */
+.subbar :is(.ouvrir-connexions, .ouvrir-automatisations) {
   display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 8px;
   height: 36px; padding: 0 12px; border: 1px solid var(--border-card); border-radius: var(--radius-sm);
   background: var(--surface-inset); font-size: 13px; color: var(--text-primary); cursor: pointer;
 }
 .subbar .ouvrir-connexions svg { color: var(--rl-petale); transform: rotate(180deg); }
-.subbar .ouvrir-connexions:hover { background: var(--surface-hover); }
-@media (max-width: 620px), (min-width: 1501px) and (max-width: 1760px) {
+.subbar .ouvrir-automatisations { width: 36px; padding: 0; color: var(--rl-petale); }
+.subbar :is(.ouvrir-connexions, .ouvrir-automatisations):hover { background: var(--surface-hover); }
+@media (max-width: 690px), (min-width: 901px) and (max-width: 1020px), (min-width: 1501px) and (max-width: 1760px) {
   .subbar .ouvrir-connexions { width: 36px; padding: 0; }
   .subbar .ouvrir-connexions span { display: none; }
 }
-@media (max-width: 370px) {
-  .subbar .zone-filtres:not(.ouverte) .filtres-replies span { display: none; }
-  .subbar .filtres-replies { padding: 0 8px; }
+@media (min-width: 901px) and (max-width: 1020px) {
+  .subbar { gap: 8px; }
+}
+@media (max-width: 600px) {
+  .subbar .filtres-replies :is(span, svg:last-child) { display: none; }
+  .subbar .filtres-replies { width: 36px; padding: 0; justify-content: center; }
+  .subbar .filtres-replies[data-actif="true"] { border-color: var(--rl-petale); }
+  .subbar .filtres-replies[data-actif="true"] svg { color: var(--rl-petale); }
+}
+/* Les trois commandes des agents sont absentes en démo. On y garde le libellé de la mission. */
+@media (max-width: 480px) {
+  .subbar:has(.runtime-ouvrir) .bouton-principal { width: 36px; padding: 0; justify-content: center; }
+  .subbar:has(.runtime-ouvrir) .bouton-principal svg { display: block; }
+  .subbar:has(.runtime-ouvrir) .bouton-principal span { display: none; }
+}
+@media (max-width: 350px) {
+  .subbar { gap: 6px; padding-inline: 8px; }
+  .subbar > .bouton-principal { padding-inline: 9px; }
 }

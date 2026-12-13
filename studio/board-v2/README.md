@@ -87,6 +87,30 @@ SQLite ajoute automatiquement la colonne `board_liens.regle`. Pour PostgreSQL, e
 
 Le formulaire envoie à `POST /api/v2/aiguillages` le projet, la source, le critère, les deux destinations et les versions des liens concernés. Un changement concurrent entraîne un conflit HTTP 409. Les écritures ordinaires ne peuvent pas détacher une seule branche. Après compilation, `npx playwright test aiguillages.spec.ts` vérifie l’éditeur. Depuis la racine, `python3 -m unittest discover -s tests -p test_board_aiguillages.py` vérifie les effets du serveur et les accès concurrents.
 
+## Automatisations
+
+Ouvre **Automatisations** dans la barre du Board, depuis le menu d’une carte ou la palette de commandes. La [démo du parcours](/v2/?demo=1&vue=board&automatisations=1) propose trois étapes pour préparer le lancement de Roseline. Les résultats de la démo sont fictifs et disparaissent au rechargement.
+
+1. Choisis la carte source et saisis l’objectif. Une note, un texte, un lien, une tâche ou une mission suivie peut porter un parcours. Chaque carte porte au plus un parcours, modifiable et désactivable. Chaque projet admet 64 parcours actifs.
+2. Choisis un déclencheur. **À la demande** attend le bouton **Préparer**. Les autres déclencheurs réagissent aux changements de priorité sur le Board ou au passage à l’état terminé. Une tâche en correction et une mission en échec restent inéligibles au déclenchement de fin.
+3. Combine les critères en exigeant **Toutes** les conditions ou **Au moins une**. Sans critère, le déclenchement suffit. « Contenu présent » vérifie le texte de la carte, hors titre et pièces jointes. Les conditions évaluent la carte source, indépendamment des liens conditionnels du canevas.
+4. Choisis de un à quatre rôles distincts parmi Recherche, Conception, Rédaction et Qualité. Les flèches changent l’ordre. **Enregistrer** conserve la configuration. **Préparer** permet aussi de tester immédiatement un parcours actif. Un résultat négatif apparaît dans **Activité** sans créer de mission.
+5. Dans **Activité**, relis le texte puis choisis **Approuver** ou **Refuser**. Chaque approbation confie une seule analyse documentaire L1 au moteur de missions. Elle peut consommer du budget si un fournisseur est configuré. La politique de l’organisation peut imposer une validation supplémentaire. Le suivi se met à jour pendant l’exécution lorsque la fenêtre est visible. **Actualiser** permet de récupérer un changement effectué ailleurs.
+
+### Ce qui circule entre les agents
+
+Le document comprend l’objectif, l’étape, le titre et le texte de la carte source ou l’objectif de la mission source. À partir de la deuxième étape il inclut aussi le dernier rapport accepté de l’étape précédente. Les extraits sont limités à 8 000 caractères chacun et signalent les coupures. Aucune lecture automatique des pages liées, des fichiers voisins ou de la mémoire collective. Ces agents n’ont aucun outil. La mission et son livrable sont déposés sur le Board. La publication externe habituelle des livrables est désactivée pour cette voie.
+
+Une seule exécution peut rester ouverte par parcours. Les déclenchements reçus pendant ce temps sont ignorés. L’objectif et l’ordre des rôles sont figés. Si la source change de contenu ou de priorité, refuse l’ancienne demande avant de préparer le nouveau texte. Un déplacement seul conserve la validation. Un refus interrompt la suite et conserve les résultats déjà rendus. Supprimer la source suspend le parcours et coupe la suite. Une mission déjà lancée conserve son propre cycle de vie. Restaurer la carte laisse le parcours en pause.
+
+### Exploitation
+
+Le serveur Python enregistre les transitions dans la même transaction que la carte ou la mission concernée. Le stockage impose l’unicité du déclenchement et de l’exécution ouverte. Les décisions indiquent la version de l’étape. Un conflit renvoie HTTP 409. Le journal des transitions ne contient pas le document. Le GET de `/api/v2/automatisations?espace=…` retourne les parcours du projet, les exécutions ouvertes et les vingt dernières clôtures. Le POST authentifié de `/api/v2/automatisations` accepte les actions `enregistrer`, `preparer`, `approuver` et `refuser`. Les lectures ne font jamais avancer le moteur.
+
+SQLite crée les deux tables au démarrage. Pour PostgreSQL, préparer la base depuis `services/controle_pg` avec `python3 -m controle_pg preparer`. Mettre à jour le serveur et les exécutants ensemble avant d’activer les parcours. Un ancien exécutant ne rapporte pas les transitions au moteur d’automatisation. Avant tout retour de version, terminer ou refuser les exécutions ouvertes et suspendre les parcours.
+
+Depuis la racine, lancer `python3 -m unittest discover -s tests -p 'test_automatisation*.py'`. Dans `studio/board-v2`, lancer `npm run build` puis `npx playwright test automatisations.spec.ts`.
+
 ## Fiches de cartes
 
 Dans la [démo du Board](/v2/?demo=1&vue=board&carte=BO-demo-note), la **Note de cadrage** est déjà sélectionnée. Choisis **Fiche**, utilise le menu de la carte ou appuie sur `Ctrl/Cmd + Entrée` depuis le canevas.

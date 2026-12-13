@@ -8,6 +8,8 @@ import type { Aiguillage, Approbation, Asset, DeltaBoard, EspaceBoard, EtatBoard
 import { cibleEligible, sourceEligible, testerCritere, versionsAiguillage } from "./relations/aiguillage";
 import { approbationDemo, fixtureDemo, inspectionDemo } from "./demo/fixture";
 import { creerEquipeDemo, profilsValides } from "./demo/equipe";
+import { AutomatisationsDemo } from "./automatisations/demo";
+import type { DemandeAuto, EtatAutomatisations } from "./automatisations/types";
 import type { DemandeMission } from "./components/DialogueMission";
 
 const ENTETE = { "Content-Type": "application/json", "X-Jarvis-Studio": "1" } as const;
@@ -92,6 +94,8 @@ export interface Source {
   supprimer(ids: string[], restaurer?: boolean, versions?: Record<string, number>): Promise<{ versions?: Record<string, number> }>;
   lier(source: string, cible: string, libelle: string, style: StyleLien): Promise<string>;
   aiguiller(a: Aiguillage): Promise<{ liens: string[] }>;
+  automatisations(signal?: AbortSignal): Promise<EtatAutomatisations>;
+  modifierAutomatisation(demande: DemandeAuto): Promise<EtatAutomatisations>;
   modifierLien(id: string, champs: { libelle?: string; style?: StyleLien; supprime?: boolean }, version?: number): Promise<{ version?: number }>;
   televerser(fichier: File): Promise<Asset>;
   apercu(url: string): Promise<Apercu>;
@@ -181,6 +185,12 @@ export class SourceReelle implements Source {
   aiguiller(a: Aiguillage) {
     return poster<{ liens: string[] }>("/api/v2/aiguillages", { ...a, espace: this.espace });
   }
+  automatisations(signal?: AbortSignal) {
+    return json<EtatAutomatisations>("/api/v2/automatisations?espace=" + encodeURIComponent(this.espace), { signal });
+  }
+  modifierAutomatisation(demande: DemandeAuto) {
+    return poster<EtatAutomatisations>("/api/v2/automatisations", { ...demande, espace: this.espace });
+  }
   modifierLien(id: string, champs: { libelle?: string; style?: StyleLien; supprime?: boolean }, version?: number) {
     return poster<{ version?: number }>(`/api/v2/liens/${id}`, version === undefined ? champs : { ...champs, version });
   }
@@ -238,11 +248,13 @@ export class SourceDemo implements Source {
   espace: string;
   private versionsDemo = new Map<string, VersionCarte[]>();
   private inspectionsDemo = new Map<string, Inspection>();
+  private readonly automates: AutomatisationsDemo;
   private operationsEquipe = new Map<string, { demande: string; carte: string }>();
   private sequence = 0;
   constructor(etat: EtatBoard = fixtureDemo(), espace = "Refonte de l'accueil") {
     this.etat = structuredClone(etat);
     this.espace = espace;
+    this.automates = new AutomatisationsDemo(this.etat, p => this.id(p), this.inspectionsDemo);
     const mission = this.etat.objets.find(o => o.type === "mission" && o.mission_id === approbationDemo.mission_id);
     if (mission) {
       const detail = inspectionDemo();
@@ -263,6 +275,13 @@ export class SourceDemo implements Source {
     }
   }
   private reglagesDemo: ReglagesBoard = { auto_analyse: true, actions_auto: true };
+  async automatisations(signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    return this.automates.lire();
+  }
+  async modifierAutomatisation(demande: DemandeAuto) {
+    return this.automates.modifier(demande);
+  }
   async espaces() {
     return [{ nom: this.espace, objets: this.etat.objets.length, projet: true, description: "Démonstration" }];
   }
@@ -322,6 +341,8 @@ export class SourceDemo implements Source {
   }
   private appliquerModification(o: ObjetBoard, champs: Modification["champs"]) {
     const { verrouille, ...reste } = champs;
+    const surveiller = champs.priorite !== undefined || champs.meta !== undefined;
+    const priorite = o.priorite, termine = surveiller && testerCritere(o, "termine") === true;
     if (typeof champs.contenu === "string" && champs.contenu !== o.contenu && TYPES_TEXTE.has(o.type)) {
       const precedente = { version: o.version, cree: o.maj, contenu: o.contenu };
       this.versionsDemo.set(o.id, [precedente, ...(this.versionsDemo.get(o.id) ?? [])].slice(0, 10));
@@ -330,6 +351,7 @@ export class SourceDemo implements Source {
     if (verrouille !== undefined) o.verrouille = verrouille ? 1 : 0;
     o.maj = Date.now() / 1000;
     o.version += 1;
+    if (surveiller) this.automates.changement(o, priorite, termine);
   }
   private texteModifiable(objetId: string, version: number) {
     const o = this.etat.objets.find(o => o.id === objetId);
@@ -386,7 +408,10 @@ export class SourceDemo implements Source {
     }
     for (const id of ids) {
       const o = this.etat.objets.find((x) => x.id === id);
-      if (o) this.supprimes.set(id, o);
+      if (o) {
+        this.automates.retirerSource(id);
+        this.supprimes.set(id, o);
+      }
     }
     this.etat.objets = this.etat.objets.filter((o) => !ids.includes(o.id));
     const touches = this.etat.liens.filter(l => ids.includes(l.source_id) || ids.includes(l.cible_id));
@@ -514,7 +539,9 @@ export class SourceDemo implements Source {
     const attente = m.taches.flatMap(t => t.approbations).filter(a => a.statut === "en_attente").length;
     for (const o of this.etat.objets) {
       if (o.mission?.id !== m.id) continue;
+      const termine = o.mission.statut === "SUCCEEDED";
       o.mission.statut = m.statut;
+      this.automates.changement(o, o.priorite, termine);
       o.mission.approbations_en_attente = attente;
       for (const t of o.mission.taches) {
         const etape = m.taches.find(e => e.id === t.id);

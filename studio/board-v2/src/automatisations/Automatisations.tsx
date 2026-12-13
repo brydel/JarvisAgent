@@ -1,0 +1,229 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowRight, Check, History, Play, RefreshCw, Workflow, X } from "lucide-react";
+import { ErreurApi, type Source } from "../api";
+import { operation } from "../conversations/texte";
+import { LIBELLE_TYPE } from "../lib/format";
+import { sourceEligible } from "../relations/aiguillage";
+import type { ObjetBoard } from "../types";
+import { Parcours } from "./Parcours";
+import { Reglages } from "./Reglages";
+import { Suivi } from "./Suivi";
+import type { Automatisation, DemandeAuto, EtatAutomatisations, ExecutionAuto, PlanAuto } from "./types";
+import "../relations/connexions.css";
+import "./automatisations.css";
+
+interface Props {
+  source: Source;
+  objets: ObjetBoard[];
+  initiale?: string;
+  execution?: string;
+  fermer(): void;
+}
+
+type Brouillon = { plan: PlanAuto; version: number };
+
+function titre(o: ObjetBoard) {
+  const t = [o.meta.titre, o.mission?.objectif, o.contenu?.split("\n", 1)[0], LIBELLE_TYPE[o.type]]
+    .find((v): v is string => typeof v === "string" && !!v.trim());
+  return t?.trim().slice(0, 120) || "Carte";
+}
+const ouverte = (e: ExecutionAuto) => ["validation", "en_cours"].includes(e.statut);
+function editer(a: Automatisation | undefined, id: string): PlanAuto {
+  if (!a) return { source_id: id, nom: "", declencheur: "manuel", mode: "toutes", conditions: [], roles: ["recherche"], active: true };
+  return { source_id: id, nom: a.nom, declencheur: a.declencheur, mode: a.mode, conditions: a.conditions, roles: a.roles, active: a.active };
+}
+
+export function Automatisations({ source, objets, initiale, fermer, execution }: Props) {
+  const dialogue = useRef<HTMLDialogElement>(null);
+  const [etat, poser] = useState<EtatAutomatisations>();
+  const [erreur, alerter] = useState("");
+  const [occupe, bloquer] = useState(false);
+  const [activite, suivre] = useState(!!execution);
+  const [sourceId, selectionner] = useState(initiale);
+  const [executionId, examiner] = useState(execution);
+  const [brouillons, modifier] = useState(new Map<string, Brouillon>());
+  const [revision, recharger] = useState(0);
+  const lecture = useRef<AbortController | undefined>(undefined);
+  const ecriture = useRef(false);
+  const tentative = useRef<Extract<DemandeAuto, { action: "preparer" }> | null>(null);
+  const [abandon, confirmer] = useState(false);
+  const [pause, temporiser] = useState(false);
+
+  const { sources, titres } = useMemo(() => {
+    const sources = objets.filter(o => sourceEligible(o) && (o.type !== "mission" || o.mission_id && o.mission));
+    const vus = new Set<string>(), doubles = new Set<string>(), titres = new Map<string, string>();
+    for (const o of sources) {
+      const t = titre(o);
+      if (vus.has(t)) doubles.add(t);
+      vus.add(t);
+      titres.set(o.id, t);
+    }
+    for (const [id, t] of titres) if (doubles.has(t)) titres.set(id, t + " · " + id);
+    return { sources, titres };
+  }, [objets]);
+  const configurees = useMemo(() => new Set(etat?.automatisations.map(a => a.source_id)), [etat]);
+  const enCours = etat?.executions.some(e => e.statut === "en_cours") ?? false;
+  const attentes = etat?.executions.filter(e => e.statut === "validation").length ?? 0;
+  const e = etat?.executions.find(item => item.id === executionId) ?? (!executionId ? etat?.executions.find(ouverte) ?? etat?.executions[0] : undefined);
+  const id = sourceId ?? etat?.executions.find(ouverte)?.plan.source_id ?? etat?.automatisations[0]?.source_id
+    ?? sources.find(o => !o.verrouille)?.id ?? sources[0]?.id ?? "";
+  const carte = sources.find(o => o.id === id);
+  const a = etat?.automatisations.find(item => item.source_id === id);
+  const instance = etat?.executions.find(item => item.automatisation_id === a?.id && ouverte(item));
+  const brouillon = brouillons.get(id);
+  const plan = brouillon?.plan ?? editer(a, id);
+  const lectureSeule = !!instance || !carte || !!carte.verrouille;
+  const pret = !!a && !brouillon;
+  const changer = (parametres: Partial<PlanAuto>) => {
+    confirmer(false);
+    const suivant = { ...plan, ...parametres };
+    const copie = new Map(brouillons);
+    if (JSON.stringify(suivant) === JSON.stringify(editer(a, id))) copie.delete(id);
+    else copie.set(id, { plan: suivant, version: brouillon?.version ?? a?.version ?? 0 });
+    modifier(copie);
+  };
+  const oublier = () => {
+    const copie = new Map(brouillons);
+    copie.delete(id);
+    modifier(copie);
+    confirmer(false);
+    alerter("");
+  };
+
+  useLayoutEffect(() => {
+    const d = dialogue.current!;
+    d.showModal();
+    d.querySelector<HTMLElement>("#ra-titre")?.focus();
+    return () => { lecture.current?.abort(); d.close(); };
+  }, []);
+  useEffect(() => {
+    let fini = false;
+    async function lire() {
+      if (ecriture.current || fini) return;
+      const controle = new AbortController();
+      lecture.current?.abort();
+      lecture.current = controle;
+      try {
+        const reponse = await source.automatisations(controle.signal);
+        if (!controle.signal.aborted && !fini) poser(reponse);
+      } catch (err) {
+        if (!controle.signal.aborted && !fini) alerter(err instanceof Error ? err.message : "Lecture impossible.");
+      }
+    }
+    if (!etat || revision) void lire();
+    const timer = enCours ? window.setInterval(() => {
+      if (!document.hidden && !ecriture.current) void lire();
+    }, 3500) : undefined;
+    return () => { fini = true; clearInterval(timer); lecture.current?.abort(); };
+    // Une relecture en vol ne doit jamais remplacer la réponse d’une écriture.
+  }, [source, revision, enCours]);
+  useEffect(() => {
+    if (!pause) return;
+    const timer = window.setTimeout(() => temporiser(false), 650);
+    return () => window.clearTimeout(timer);
+  }, [pause]);
+  useLayoutEffect(() => { if (dialogue.current) dialogue.current.scrollTop = 0; }, [activite, e?.id, e?.version]);
+
+  function sortir() {
+    if (ecriture.current) return;
+    if (brouillons.size && !abandon) { confirmer(true); return; }
+    fermer();
+  }
+  function onglet(versSuivi: boolean, execution?: ExecutionAuto) {
+    confirmer(false);
+    if (execution) examiner(execution.id);
+    suivre(versSuivi);
+  }
+  function rafraichir() {
+    alerter("");
+    recharger(r => r + 1);
+  }
+  async function envoyer(demande: DemandeAuto) {
+    if (ecriture.current) return;
+    ecriture.current = true;
+    lecture.current?.abort();
+    bloquer(true);
+    alerter("");
+    confirmer(false);
+    try {
+      const resultat = await source.modifierAutomatisation(demande);
+      if (!dialogue.current?.open) return;
+      poser(resultat);
+      tentative.current = null;
+      if (demande.action === "enregistrer") oublier();
+      else if (demande.action === "preparer") {
+        const nouvelle = resultat.executions.find(item => item.automatisation_id === demande.id);
+        examiner(nouvelle?.id);
+        suivre(true);
+        temporiser(true);
+      } else if (demande.action === "approuver") {
+        // Le flux du Board signale la nouvelle mission et ses liens, même si elle finit immédiatement.
+        temporiser(true);
+      }
+    } catch (err) {
+      if (err instanceof ErreurApi && err.statut < 500) tentative.current = null;
+      alerter(err instanceof Error ? err.message : "Enregistrement impossible. Actualise puis réessaie.");
+    } finally {
+      ecriture.current = false;
+      bloquer(false);
+    }
+  }
+  function preparer() {
+    if (!a) return;
+    if (tentative.current?.id !== a.id || tentative.current.version !== a.version)
+      tentative.current = { action: "preparer", id: a.id, version: a.version, operation_id: operation() };
+    void envoyer(tentative.current);
+  }
+
+  return <dialog ref={dialogue} aria-labelledby="ra-titre" className="cx-dialogue ra-dialogue"
+    onCancel={ev => { ev.preventDefault(); if (abandon) confirmer(false); else sortir(); }}
+    onKeyDown={ev => ev.stopPropagation()}>
+    <header className="cx-entete ra-entete">
+      <span><Workflow size={21} aria-hidden/></span>
+      <h2 id="ra-titre" tabIndex={-1}>Automatisations</h2>
+      {source.demo && <small>Démo</small>}
+      <div className="ra-segments" role="group" aria-label="Affichage">
+        <button type="button" disabled={occupe} aria-pressed={!activite} onClick={() => onglet(false)}>Parcours</button>
+        <button type="button" disabled={occupe} aria-pressed={activite} onClick={() => onglet(true)}>
+          <History size={15}/>Activité{attentes > 0 && <b>{attentes}</b>}</button>
+      </div>
+      <button type="button" className="ra-fermer" aria-label="Fermer les automatisations" disabled={occupe} onClick={sortir}><X size={18}/></button>
+    </header>
+    {!etat && !erreur && <p className="ra-vide" role="status">Lecture des automatisations…</p>}
+    {etat && (activite ?
+      <Suivi source={source} executions={etat.executions} selection={e} choisir={examiner}/> :
+      sources.length ? <div className="ra-corps">
+        <Reglages sources={sources} titres={titres} plan={plan} carte={carte} configurees={configurees}
+          choisir={valeur => { selectionner(valeur); confirmer(false); alerter(""); }}
+          changer={changer} occupe={occupe} lecture={lectureSeule}/>
+        <Parcours roles={plan.roles} modifier={lectureSeule || occupe ? undefined : roles => changer({ roles })}/>
+      </div> : <div className="ra-vide"><Workflow size={26}/><strong>Ajoute une première carte</strong>
+        <p>Une note, un texte, un lien, une mission ou une tâche peut servir de point de départ.</p></div>)}
+    {erreur && <div className="cx-erreur" role="alert">{erreur} <button disabled={occupe} onClick={rafraichir}>Actualiser</button></div>}
+    {abandon ? <footer className="cx-pied ra-pied"><span>Quitter sans enregistrer les modifications ?</span>
+      <button onClick={() => confirmer(false)}>Rester</button><button className="cx-danger" onClick={fermer}>Quitter</button>
+    </footer> : <footer className="cx-pied ra-pied">
+      {activite ? <>
+        <button type="button" className="cx-retirer" disabled={occupe} onClick={rafraichir} title="Actualiser" aria-label="Actualiser l’activité">
+          <RefreshCw size={16}/><span>Actualiser</span></button>
+        {e?.statut === "validation" ? <>
+          <button disabled={occupe || pause} onClick={() => void envoyer({ action: "refuser", id: e.id, version: e.version })}>Refuser</button>
+          <button disabled={occupe || pause || !e.document || !!e.motif} className="cx-sauver"
+            onClick={() => void envoyer({ action: "approuver", id: e.id, version: e.version })}><Check size={16}/>Approuver</button>
+        </> : <button className="cx-sauver" disabled={occupe}
+          onClick={() => { if (e && titres.has(e.plan.source_id)) selectionner(e.plan.source_id); onglet(false); }}>Voir le parcours</button>}
+      </> : etat && sources.length ? <>
+        {instance ? <span>Une exécution est ouverte.</span> : carte?.verrouille ? <span>Carte verrouillée</span> :
+          <button className="ra-actif" role="switch" aria-label="Activer l’automatisation" aria-checked={plan.active}
+            disabled={lectureSeule || occupe} onClick={() => changer({ active: !plan.active })}>
+            <i/>{plan.active ? "Active" : "En pause"}</button>}
+        {brouillon && <button className="ra-annuler" disabled={occupe} onClick={oublier}>Annuler</button>}
+        {instance ? <button className="cx-sauver" onClick={() => onglet(true, instance)}>Suivre<ArrowRight size={16}/></button> :
+          pret ? <button className="cx-sauver" disabled={occupe || !plan.active || lectureSeule} onClick={preparer}>
+            <Play size={15}/>Préparer</button> : <button className="cx-sauver" disabled={occupe || lectureSeule || !plan.nom.trim()}
+              onClick={() => void envoyer({ action: "enregistrer", plan, version: brouillon?.version ?? a?.version ?? 0 })}>
+              <Check size={16}/>Enregistrer</button>}
+      </> : <button onClick={sortir}>Fermer</button>}
+    </footer>}
+  </dialog>;
+}

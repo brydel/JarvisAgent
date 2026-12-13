@@ -72,6 +72,41 @@ describe("planifier : d'un événement au plus petit changement", () => {
 });
 
 describe("synchroniseur", () => {
+  for (const complete of [false, true]) {
+    it("rattrape la fin de mission reçue pendant la première lecture " + (complete ? "complète" : "ciblée"), async () => {
+      const { serveur, store, horloge, sync } = await monter();
+      const source = carte("M", { mission_id: "MI-2", contenu: "en cours" });
+      serveur.objets.set("M", source);
+      function finir() {
+        serveur.objets.set("M", { ...source, contenu: "réussie" });
+        sync.surEvenement(ev("mission_etat", { vers: "SUCCEEDED" }, "MI-2"));
+        sync.surEvenement(ev("artefact", {}, "MI-2"));
+      }
+      const charger = serveur.charger.bind(serveur), lire = serveur.lire.bind(serveur);
+      if (complete) {
+        vi.spyOn(serveur, "charger").mockImplementationOnce(async () => {
+          const reponse = await charger();
+          finir();
+          return reponse;
+        });
+        await sync.recharger();
+      } else {
+        vi.spyOn(serveur, "lire").mockImplementationOnce(async demande => {
+          const reponse = await lire(demande);
+          finir();
+          return reponse;
+        });
+        await sync.lireMaintenant(["M"]);
+      }
+      expect(store.objet("M")!.contenu).toBe("en cours");
+      horloge.avancer(60);
+      await souffler();
+      expect(store.objet("M")!.contenu).toBe("réussie");
+      expect(serveur.demandes.at(-1)).toEqual({ objets: ["M"], liens: [] });
+      expect(sync.compteurs).toEqual({ complets: complete ? 2 : 1, cibles: complete ? 1 : 2 });
+    });
+  }
+
   it("un événement distant = une lecture ciblée d'un objet, jamais un rechargement du Board", async () => {
     const { serveur, store, horloge, sync, surApplique } = await monter();
     serveur.ailleurs("A", { x: 77 });

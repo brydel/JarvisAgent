@@ -32,9 +32,12 @@ import type { DonneesNoeud, EtatBoard, ObjetBoard } from "./types";
 
 const FilCarte = lazy(() => import("./cartes/FilCarte").then(m => ({ default: m.FilCarte })));
 const Connexions = lazy(() => import("./relations/Connexions"));
+const Automatisations = lazy(() => import("./automatisations/Automatisations").then(m => ({ default: m.Automatisations })));
 const FicheCarte = lazy(() => import("./cartes/FicheCarte"));
 
 type Toast = { id: number; texte: string } & OptionsToast;
+type Outil = { type: "connexions"; sourceId?: string; cibleId?: string }
+  | { type: "automatisations"; initiale?: string; execution?: string };
 
 interface Props {
   source: Source;
@@ -48,8 +51,12 @@ export function Board({ source, charge }: Props) {
   const [prio, setPrio] = useState(initial.priorite);
   const [recherche, setRecherche] = useState(initial.q);
   const [dialogueMission, setDialogueMission] = useState<{ sources: SourceBrief[]; contexte?: string } | null>(null);
-  const [connexion, ouvrirConnexion] = useState<{ sourceId?: string; cibleId?: string } | null>(() =>
-    new URLSearchParams(location.search).get("connexions") === "1" ? {} : null);
+  const [outil, ouvrirOutil] = useState<Outil | null>(() => {
+    const p = new URLSearchParams(location.search);
+    if (p.get("automatisations") === "1") return { type: "automatisations", initiale: initial.carte || undefined };
+    return p.get("connexions") === "1" ? { type: "connexions" } : null;
+  });
+  const fermerOutil = useCallback(() => ouvrirOutil(null), []);
   const [fiche, ouvrirFiche] = useState<string | null>(null);
   const brouillons = useRef(new Map<string, string>());
   const preparerDepuisCarte = useCallback((carte: ObjetBoard, commentaire?: string) => {
@@ -89,6 +96,15 @@ export function Board({ source, charge }: Props) {
       : "Cet élément a été modifié ailleurs : ta modification est annulée, voici sa dernière version", { erreur: true }),
     erreur: (m) => toast(`Non enregistré : ${m}`, { erreur: true }),
     evenement: (e) => {
+      if (e.type === "automatisation_etat" && e.donnees.statut === "validation" && !outil && !presentation) {
+        const execution = e.donnees.execution_id;
+        if (typeof execution === "string" && e.donnees.espace === source.espace) {
+          toast("Une automatisation attend ta validation.", {
+            action: { nom: "Examiner", faire: () => ouvrirOutil({ type: "automatisations", execution }) },
+          });
+        }
+        return;
+      }
       // une dépendance vient de se terminer : la carte qui l'attendait est libre (titre fourni par le serveur)
       if (e.type === "board_debloquee") {
         const titre = typeof e.donnees.titre === "string" ? e.donnees.titre : "";
@@ -116,7 +132,10 @@ export function Board({ source, charge }: Props) {
     source, store, file, sync, creerObjet, rf, historique: registre.historique, toast,
     ouvrirFiche,
     ouvrirAiguillage: (sourceId, cibleId) => {
-      if (ui.lire().presentation === null) ouvrirConnexion({ sourceId, cibleId });
+      if (ui.lire().presentation === null) ouvrirOutil({ type: "connexions", sourceId, cibleId });
+    },
+    ouvrirAutomatisations: (initiale) => {
+      if (ui.lire().presentation === null) ouvrirOutil({ type: "automatisations", initiale });
     },
     ouvrirMission: (cartes = []) => {
       if (cartes.length > MAX_SOURCES) {
@@ -209,13 +228,14 @@ export function Board({ source, charge }: Props) {
   useEffect(() => {
     const u = new URL(location.href);
     const poser = (cle: string, v: string) => (v ? u.searchParams.set(cle, v) : u.searchParams.delete(cle));
-    poser("connexions", connexion ? "1" : "");
+    poser("connexions", outil?.type === "connexions" ? "1" : "");
+    poser("automatisations", outil?.type === "automatisations" ? "1" : "");
     poser("filtre", filtre === "tous" ? "" : filtre);
     poser("priorite", prio);
     poser("q", recherche.trim());
     poser("carte", selection.length === 1 ? selection[0]! : "");
     if (u.href !== location.href) history.replaceState(history.state, "", u);
-  }, [filtre, prio, recherche, selection, connexion]);
+  }, [filtre, prio, recherche, selection, outil]);
 
   const carteRestauree = useRef(false);
   useEffect(() => {
@@ -318,14 +338,18 @@ export function Board({ source, charge }: Props) {
           </div>
         </div>
         {paletteOuverte && <Palette fermer={() => ui.definir({ palette: false })} />}
-        {connexion && etat && !presentation && <Suspense fallback={<div role="status" className="rc-attente">Ouverture des connexions…</div>}>
-          <Connexions etat={etat} {...connexion} demo={source.demo} fermer={() => ouvrirConnexion(null)}
+        {outil?.type === "automatisations" && etat && !presentation && <Suspense fallback={<div role="status" className="rc-attente">Ouverture des automatisations…</div>}>
+          <Automatisations key={source.espace} source={source} objets={etat.objets} initiale={outil.initiale}
+            fermer={fermerOutil} execution={outil.execution} />
+        </Suspense>}
+        {outil?.type === "connexions" && etat && !presentation && <Suspense fallback={<div role="status" className="rc-attente">Ouverture des connexions…</div>}>
+          <Connexions etat={etat} sourceId={outil.sourceId} cibleId={outil.cibleId} demo={source.demo} fermer={fermerOutil}
             rafraichir={ids => sync.lireMaintenant(ids)}
             enregistrer={async (regle, cartes) => {
               await file.repos();
               const reponse = await source.aiguiller(regle);
               await sync.lireMaintenant(cartes, reponse.liens);
-              ouvrirConnexion(null);
+              fermerOutil();
               toast(regle.critere ? "Règle enregistrée" : "Règle retirée, liens simples conservés");
             }}/>
         </Suspense>}

@@ -97,6 +97,7 @@ export class Synchroniseur {
   private minuteur: unknown = null;
   private chaine: Promise<unknown> = Promise.resolve();
   private rechargement: Promise<void> | null = null;
+  private missionsPendantLecture: Set<string> | null = null;
   private arrete = false;
   private readonly minuterie: NonNullable<OptionsSynchro["minuterie"]>;
   /** compteurs lus par les tests et le diagnostic : combien de lectures complètes et ciblées ont eu lieu */
@@ -124,6 +125,9 @@ export class Synchroniseur {
 
   /** Événement reçu du flux. */
   surEvenement(e: Evenement): void {
+    if (e.mission_id && (!e.donnees?.espace || e.donnees.espace === this.o.espace)) {
+      this.missionsPendantLecture?.add(e.mission_id);
+    }
     const plan = planifier(e, this.store, this.o.espace);
     if (plan.retirerObjets.length) {
       this.store.retirerObjets(plan.retirerObjets);
@@ -133,6 +137,16 @@ export class Synchroniseur {
     if (plan.reglages) this.o.surReglages?.();
     if (plan.complet) void this.recharger();
     else if (plan.objets.length || plan.liens.length) this.demander(plan.objets, plan.liens);
+  }
+
+  /** La fin d'une mission peut arriver après le départ de la lecture qui révèle sa toute première
+   * carte. Dans ce cas, planifier ne connaissait pas encore le rattachement à la mission. */
+  private rattraper(objets: EtatBoard["objets"]): void {
+    const missions = this.missionsPendantLecture;
+    if (!missions?.size || this.arrete) return;
+    const ids = objets.filter(o => o.mission_id && missions.has(o.mission_id)
+      && this.store.objetServeur(o.id)?.mission_id !== o.mission_id).map(o => o.id);
+    if (ids.length) this.demander(ids);
   }
 
   /** Relecture ciblée, regroupée avec celles demandées dans les `delai` ms. */
@@ -168,7 +182,9 @@ export class Synchroniseur {
         const jalon = this.store.jalon();
         try {
           this.compteurs.cibles += 1;
+          this.missionsPendantLecture = new Set();
           const delta = await this.source.lire(demande);
+          this.rattraper(delta.objets);
           // La lecture d’une branche renvoie aussi sa sœur. Son événement tardif sera vu comme un
           // écho de la version déjà lue. Actualiser sa destination si elle manque à cette lecture.
           for (const l of delta.liens) {
@@ -181,6 +197,8 @@ export class Synchroniseur {
         } catch {
           void this.recharger();  // lecture ciblée impossible : le chargement complet dira ce qui ne va pas
           return;
+        } finally {
+          this.missionsPendantLecture = null;
         }
       }
       if (change) this.o.surApplique?.();
@@ -196,14 +214,18 @@ export class Synchroniseur {
       const jalon = this.store.jalon();
       try {
         this.compteurs.complets += 1;
+        this.missionsPendantLecture = new Set();
         let etat = await this.source.charger();
         if (this.arrete) return;
+        this.rattraper(etat.objets);
         if (this.o.preparer) etat = this.o.preparer(etat);
         this.store.remplacer(etat, jalon);
         this.o.surCharge?.(etat);
         this.o.surApplique?.();
       } catch (x) {
         this.o.surErreur?.(x instanceof Error ? x.message : "chargement impossible");
+      } finally {
+        this.missionsPendantLecture = null;
       }
     });
     this.rechargement = p;

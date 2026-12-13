@@ -197,6 +197,25 @@ CREATE TABLE IF NOT EXISTS conversation_tours (
 CREATE INDEX IF NOT EXISTS conversation_tours_fil ON conversation_tours (tenant_id, espace, fil, cree DESC, id DESC);
 CREATE INDEX IF NOT EXISTS conversation_tours_tache ON conversation_tours (tenant_id, espace, tache_id)
     WHERE tache_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS board_automatisations (
+    id TEXT PRIMARY KEY NOT NULL, tenant_id TEXT NOT NULL REFERENCES organisations(id), espace TEXT NOT NULL,
+    source_id TEXT NOT NULL, nom TEXT NOT NULL, declencheur TEXT NOT NULL, mode TEXT NOT NULL,
+    conditions TEXT NOT NULL, roles TEXT NOT NULL, active INTEGER NOT NULL, version INTEGER NOT NULL,
+    cree REAL NOT NULL, maj REAL NOT NULL,
+    UNIQUE (tenant_id, espace, source_id), UNIQUE (tenant_id, espace, id));
+CREATE INDEX IF NOT EXISTS board_automatisations_activite ON board_automatisations (tenant_id, espace, maj);
+CREATE TABLE IF NOT EXISTS board_executions (
+    id TEXT PRIMARY KEY NOT NULL, tenant_id TEXT NOT NULL, espace TEXT NOT NULL, automatisation_id TEXT NOT NULL,
+    cle TEXT NOT NULL, statut TEXT NOT NULL, etape INTEGER NOT NULL, version INTEGER NOT NULL,
+    instantane TEXT NOT NULL, missions TEXT NOT NULL, mission_id TEXT,
+    cree REAL NOT NULL, maj REAL NOT NULL,
+    FOREIGN KEY (tenant_id, espace, automatisation_id) REFERENCES board_automatisations(tenant_id, espace, id),
+    UNIQUE (tenant_id, automatisation_id, cle));
+CREATE INDEX IF NOT EXISTS board_executions_activite ON board_executions (tenant_id, espace, maj);
+CREATE INDEX IF NOT EXISTS board_executions_mission ON board_executions (tenant_id, mission_id);
+CREATE UNIQUE INDEX IF NOT EXISTS board_executions_active ON board_executions (tenant_id, automatisation_id)
+    WHERE statut IN ('validation', 'en_cours');
 """
 
 _SCHEMA += outbox.SCHEMA_SQLITE
@@ -481,6 +500,8 @@ def _clore_mission_si_finie(c: sqlite3.Connection, tenant_id: str, mission_id: s
                  (final, now, mission_id, tenant_id)).rowcount != 1:
         return
     _evenement(c, tenant_id, "mission_etat", mission_id=mission_id, now=now, vers=final)
+    from . import automatisations
+    automatisations.mission_finie(c, tenant_id, mission_id, final, now)
     # relations « dépend de » du Board : les cartes qui attendaient cette mission sont débloquées (ou apprennent
     # qu'elle a échoué) — événement board_debloquee / board_dependance, dans la même transaction
     cartes = [r["id"] for r in c.execute("SELECT id FROM board_objets WHERE tenant_id=? AND mission_id=? AND type='mission' "
@@ -1042,7 +1063,9 @@ def _appliquer_resultat(c: sqlite3.Connection, executant_id: str, secret: str, r
                                cle=f"social:{t['id']}", now=now)
         else:
             livrable = _poser_livrable(c, t, r["contenu"], now)
-            if livrable:
+            # Les étapes approuvées restent sur le Board, sans diffusion à Telegram, au chef ou à la mémoire.
+            if livrable and c.execute("SELECT 1 FROM missions WHERE tenant_id=? AND id=? AND source<>'board-automatisation'",
+                                      (t["tenant_id"], t["mission_id"])).fetchone():
                 carte = c.execute("SELECT * FROM board_objets WHERE tenant_id=? AND id=?", (t["tenant_id"], livrable)).fetchone()
                 outbox.enregistrer(c, t["tenant_id"], "synchro.livrable",
                                    {"objet_id": livrable, "snapshot": _instantane_notification(carte)},
@@ -1203,8 +1226,9 @@ def board_ajouter(tenant_id: str, espace: str, type_: str, contenu: str, *, aute
         if asset_id and not c.execute("SELECT 1 FROM board_assets WHERE id=? AND tenant_id=?",
                                       (asset_id, tenant_id)).fetchone():
             raise MissionError("inconnue", f"fichier inconnu : {asset_id}")
-        # Une discussion reste privée à son projet. Seule une promotion explicite en copie le texte choisi.
-        if mission_id and not c.execute("SELECT 1 FROM missions WHERE id=? AND tenant_id=? AND source<>'board-conversation'",
+        # Discussions et étapes d'automatisation restent rattachées à leur projet d'origine.
+        if mission_id and not c.execute("SELECT 1 FROM missions WHERE id=? AND tenant_id=? "
+                                        "AND source NOT IN ('board-conversation','board-automatisation')",
                                         (mission_id, tenant_id)).fetchone():
             raise MissionError("inconnue", f"mission inconnue : {mission_id}")
         oid = _inserer_objet(c, tenant_id, espace, type_, contenu, auteur=auteur, x=x, y=y, largeur=largeur,
@@ -1569,22 +1593,37 @@ MARGE_CARTES = 60
 
 
 def place_libre(c, tenant_id: str, espace: str, x: float, y: float, l: float, h: float) -> tuple[float, float]:
-    """Première position libre à partir de (x, y) pour une carte posée par le chef : elle ne recouvre aucune carte
-    du Board (marge comprise). On descend, puis on décale d'une colonne ; au pire, la position demandée."""
-    autres = [(r["x"], r["y"], r["largeur"] or 400, r["hauteur"] or 300) for r in c.execute(
-        "SELECT x, y, largeur, hauteur FROM board_objets WHERE tenant_id=? AND espace=? AND supprime=0 AND parent_id IS NULL",
-        (tenant_id, espace))]
+    """Cherche à proximité puis, si la grille est pleine, sur le bord libre le plus proche de la colonne."""
+    colonnes, lignes = 6, 8
+    pas_x, pas_y = l + MARGE_CARTES, h / 2 + MARGE_CARTES
+    droite = x + (colonnes - 1) * pas_x + l + MARGE_CARTES
+    bas = y + (lignes - 1) * pas_y + h + MARGE_CARTES
+    # Seules les cartes qui coupent l'une des colonnes peuvent gêner. Les anciennes cartes sans taille
+    # gardent leur encombrement de 400 × 300. Conserver aussi les deux bords de la première colonne.
+    autres = []
+    haut_colonne, bas_colonne = y, y
+    for r in c.execute(
+            "SELECT x, y, largeur, hauteur FROM board_objets WHERE tenant_id=? AND espace=? AND supprime=0 "
+            "AND parent_id IS NULL AND x<? AND x+COALESCE(NULLIF(largeur,0),400)+?>?",
+            (tenant_id, espace, droite, MARGE_CARTES, x)):
+        ox, oy, ol, oh = r["x"], r["y"], r["largeur"] or 400, r["hauteur"] or 300
+        if ox < x + l + MARGE_CARTES:
+            haut_colonne = min(haut_colonne, oy)
+            bas_colonne = max(bas_colonne, oy + oh)
+        if oy < bas and oy + oh + MARGE_CARTES > y:
+            autres.append((ox, oy, ol, oh))
 
     def libre(px: float, py: float) -> bool:
         return all(px + l + MARGE_CARTES <= ox or ox + ol + MARGE_CARTES <= px
                    or py + h + MARGE_CARTES <= oy or oy + oh + MARGE_CARTES <= py for ox, oy, ol, oh in autres)
 
-    for colonne in range(6):
-        for ligne in range(8):
-            px, py = x + colonne * (l + MARGE_CARTES), y + ligne * (h / 2 + MARGE_CARTES)
+    for colonne in range(colonnes):
+        for ligne in range(lignes):
+            px, py = x + colonne * pas_x, y + ligne * pas_y
             if libre(px, py):
                 return px, py
-    return x, y
+    dessus, dessous = haut_colonne - h - MARGE_CARTES, bas_colonne + MARGE_CARTES
+    return x, dessous if dessous - y <= y - dessus else dessus
 
 
 def _poser_livrable(c, t, contenu: str, now: float) -> str | None:

@@ -185,6 +185,25 @@ CREATE INDEX IF NOT EXISTS conversation_tours_fil ON conversation_tours (tenant_
 CREATE INDEX IF NOT EXISTS conversation_tours_tache ON conversation_tours (tenant_id, espace, tache_id)
     WHERE tache_id IS NOT NULL;
 
+CREATE TABLE IF NOT EXISTS board_automatisations (
+    id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES organisations(id), espace TEXT NOT NULL,
+    source_id TEXT NOT NULL, nom TEXT NOT NULL, declencheur TEXT NOT NULL, mode TEXT NOT NULL,
+    conditions TEXT NOT NULL, roles TEXT NOT NULL, active INTEGER NOT NULL, version INTEGER NOT NULL,
+    cree DOUBLE PRECISION NOT NULL, maj DOUBLE PRECISION NOT NULL,
+    UNIQUE (tenant_id, espace, source_id), UNIQUE (tenant_id, espace, id));
+CREATE INDEX IF NOT EXISTS board_automatisations_activite ON board_automatisations (tenant_id, espace, maj);
+CREATE TABLE IF NOT EXISTS board_executions (
+    id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, espace TEXT NOT NULL, automatisation_id TEXT NOT NULL,
+    cle TEXT NOT NULL, statut TEXT NOT NULL, etape INTEGER NOT NULL, version INTEGER NOT NULL,
+    instantane TEXT NOT NULL, missions TEXT NOT NULL, mission_id TEXT,
+    cree DOUBLE PRECISION NOT NULL, maj DOUBLE PRECISION NOT NULL,
+    FOREIGN KEY (tenant_id, espace, automatisation_id) REFERENCES board_automatisations(tenant_id, espace, id),
+    UNIQUE (tenant_id, automatisation_id, cle));
+CREATE INDEX IF NOT EXISTS board_executions_activite ON board_executions (tenant_id, espace, maj);
+CREATE INDEX IF NOT EXISTS board_executions_mission ON board_executions (tenant_id, mission_id);
+CREATE UNIQUE INDEX IF NOT EXISTS board_executions_active ON board_executions (tenant_id, automatisation_id)
+    WHERE statut IN ('validation', 'en_cours');
+
 INSERT INTO meta VALUES ('schema_version', '4') ON CONFLICT (cle) DO UPDATE SET valeur = excluded.valeur;
 
 -- --- RLS : une politique par table, sur le tenant du contexte ---------------------------------------------------
@@ -195,7 +214,8 @@ BEGIN
                            'approbations', 'artefacts', 'board_objets', 'evenements', 'adhesions',
                            'board_liens', 'board_assets', 'board_commentaires', 'effets_outbox', 'effets_inbox',
                            'board_references', 'board_reference_fragments', 'board_reference_fichiers',
-                           'board_relectures', 'board_versions_texte', 'conversation_fils', 'conversation_tours'] LOOP
+                           'board_relectures', 'board_versions_texte', 'conversation_fils', 'conversation_tours',
+                           'board_automatisations', 'board_executions'] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('DROP POLICY IF EXISTS par_tenant ON %I', t);
     EXECUTE format('CREATE POLICY par_tenant ON %I USING (tenant_id = current_setting(''jarvis.tenant_id'', true)) '

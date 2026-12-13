@@ -309,6 +309,12 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError
                 self._json(200, {**board.lire(org, board.nom_espace((q.get("espace") or ["accueil"])[0]),
                                               objets=ids, liens=liens), "reglages": missions.reglages_board(org)})
+            elif route == "/api/v2/automatisations":
+                from . import automatisations
+                params = parse_qs(url.query, keep_blank_values=True)
+                if set(params) != {"espace"} or len(params["espace"]) != 1:
+                    raise ValueError
+                self._json(200, automatisations.lire(org, params["espace"][0]))
             elif route == "/api/v2/espaces":
                 self._json(200, {"espaces": board.espaces(org)})
             elif route == "/api/v2/conversations":
@@ -730,6 +736,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._erreur(400, "« action » : demander, annuler ou rendre")
         elif m := re.match(r"^/api/v2/objets/(BO-[0-9a-f]{12})/commentaires$", route):
             self._json(201, {"id": board.commenter(org, m.group(1), str(corps.get("texte") or ""), auteur="studio:humain")})
+        elif route == "/api/v2/automatisations":
+            from . import automatisations
+            self._json(200, automatisations.ecrire(org, corps))
         elif route == "/api/v2/aiguillages":
             self._json(200, board.aiguiller(org, corps, par="studio:humain"))
         elif route == "/api/v2/liens":
