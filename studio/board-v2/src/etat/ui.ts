@@ -99,6 +99,11 @@ export class StoreUi {
     for (const f of this.abonnes) f();
   }
 
+  quitterBoard() {
+    this.definir({ outil: "selection", zen: false, presentation: null, focus: null, edition: null,
+      palette: false, menu: null, liaison: null, aEffacer: VIDE });
+  }
+
   private memoriser() {
     const { theme, minicarte, grille, guides, couleur, epaisseur } = this.etat;
     try {

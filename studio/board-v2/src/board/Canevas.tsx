@@ -213,6 +213,18 @@ export function Canevas({ source, etat, b, filtre, priorite, recherche, selectio
   const margeInitiale = matchMedia("(max-width: 900px)").matches
     ? { top: "80px", right: "16px", bottom: "80px", left: "16px" } as const : MARGE_VUE;
   const vueInitiale: Viewport = source.demo ? { x: 0, y: ZONE_LIBRE.top - 12, zoom: 0.8 } : { x: ZONE_LIBRE.left, y: ZONE_LIBRE.top, zoom: 0.8 };
+  // La scène est chargée après le montage de React Flow. Sur téléphone, cadrer
+  // une seule fois la première photo sans déplacer la vue pendant une édition.
+  const entree = useRef(false);
+  useEffect(() => {
+    if (entree.current || !source.demo || !etat || !rf.viewportInitialized) return;
+    entree.current = true;
+    if (innerWidth > 540 || etat.objets.length <= 1 || etat.objets.length > 100 || selection.length) return;
+    const photo = etat.objets.find(o => o.id === "BO-demo-image");
+    if (!photo || !estVisible(photo, filtre, priorite, recherche)) return;
+    const zoom = Math.min(0.8, (innerWidth - 32) / photo.largeur);
+    void rf.setViewport({ x: innerWidth / 2 - (photo.x + photo.largeur / 2) * zoom, y: 78 - photo.y * zoom, zoom });
+  }, [etat, source.demo, rf, filtre, priorite, recherche, selection]);
   const direct = OUTILS_DIRECTS.has(outil);
   const enPresentation = presentation !== null;
   const manipulable = outil === "selection" && !enPresentation;

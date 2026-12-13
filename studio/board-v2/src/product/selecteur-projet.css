@@ -1,0 +1,83 @@
+.rl-selecteur { flex: 0 1 auto; min-width: 0; max-width: 228px; }
+.rl-selecteur-bouton, .rl-choix button {
+  display: flex; align-items: center; gap: 10px; cursor: pointer;
+  padding: 0 12px; min-height: 42px; border: none; border-radius: 12px;
+  background: none; color: var(--rl-titre); text-align: left;
+  transition: background-color var(--dur-hover), color var(--dur-hover);
+}
+.rl-selecteur .rl-selecteur-bouton {
+  max-width: 100%; font-size: clamp(16px, 1.4vw, 22px); font-weight: 450; letter-spacing: -.018em;
+}
+.rl-selecteur-bouton span, .rl-choix button > span {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
+}
+.rl-selecteur-bouton svg, .rl-choix svg { flex: none; width: 18px; height: 18px; }
+.rl-selecteur-bouton svg { transition: transform var(--dur-appear) var(--ease-standard); }
+.rl-selecteur-bouton[aria-expanded=true] svg { transform: rotate(180deg); }
+.rl-selecteur-bouton:is(:hover, [aria-expanded=true]), .rl-choix button:enabled:hover {
+  background-color: var(--rl-survol);
+}
+.rl-selecteur :focus-visible { outline: 2px solid var(--rl-glace); outline-offset: 2px; }
+
+.rl-choix {
+  position: fixed; inset: auto; margin: 0; padding: 0;
+  width: min(352px, 100vw - 20px); max-width: none;
+  overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  color: var(--rl-titre); font: 450 14px/1.45 var(--font-sans); white-space: normal;
+  border: 1px solid var(--rl-bord); border-radius: 22px;
+  background:
+    radial-gradient(ellipse at top left, color-mix(in srgb, var(--rl-petale) 10%, transparent), transparent 48%),
+    radial-gradient(ellipse at bottom right, var(--rl-halo), transparent 55%),
+    color-mix(in srgb, var(--rl-panneau) 92%, transparent);
+  backdrop-filter: blur(28px) saturate(145%);
+  box-shadow: inset 0 1px color-mix(in srgb, var(--rl-lumiere) 12%, transparent),
+    0 18px 50px color-mix(in srgb, var(--rl-ombre) 22%, transparent);
+}
+.rl-choix::backdrop { background: transparent; }
+.rl-choix[open] { animation: rl-choix-ouvrir var(--dur-appear) var(--ease-standard); }
+@keyframes rl-choix-ouvrir { from { opacity: 0; } }
+.rl-choix-liste { padding: 14px; }
+.rl-choix button { width: 100%; font: inherit; }
+.rl-choix button:disabled { opacity: .5; cursor: default; }
+.rl-choix button:focus-visible { outline-offset: -2px; }
+.rl-choix .rl-choix-champ {
+  display: flex; gap: 10px; align-items: center; width: 100%; min-height: 42px;
+  padding: 0 12px; border: 1px solid var(--rl-filet); border-radius: 12px;
+  background-color: var(--rl-champ); color: var(--rl-titre); font: inherit;
+}
+.rl-choix-champ svg, .rl-choix input::placeholder { color: var(--rl-discret); }
+.rl-choix-champ input {
+  width: 100%; min-width: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit;
+}
+.rl-choix .rl-choix-champ input:focus-visible { outline: none; }
+.rl-choix .rl-choix-champ:focus-within { outline: 2px solid var(--rl-glace); outline-offset: 1px; }
+.rl-choix [role=menu] { margin-top: 12px; }
+.rl-choix-projets {
+  max-height: min(286px, 37dvh); overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; border-bottom: 1px solid var(--rl-filet); padding-bottom: 8px; margin-bottom: 8px;
+}
+.rl-choix [role=menu] svg { color: var(--rl-discret); }
+.rl-choix [role=menuitem]:first-of-type svg, .rl-choix button[aria-checked=true] svg { color: var(--rl-petale); }
+.rl-choix button[aria-checked=true] {
+  background: color-mix(in srgb, var(--rl-petale) 9%, transparent); font-weight: 550;
+}
+.rl-choix small {
+  margin-left: auto; color: var(--rl-discret);
+  font: var(--type-credit); font-variant-numeric: tabular-nums;
+}
+.rl-choix p { margin: 10px 12px 4px; color: var(--rl-discret); font-size: 13px; line-height: 1.5; }
+.rl-choix [role=alert] { color: var(--rl-erreur); }
+.rl-choix form { display: grid; gap: 14px; padding: 20px; }
+.rl-choix form label { font-size: 17px; font-weight: 550; }
+.rl-choix form p { margin: 0; }
+.rl-choix form > div { display: flex; gap: 10px; justify-content: flex-end; }
+.rl-choix form button { width: auto; justify-content: center; padding: 0 18px; border-radius: 24px; font-weight: 550; }
+.rl-choix form button[type=submit] { background: var(--rl-petale); color: var(--rl-sur-petale); }
+.rl-choix form button[type=submit]:enabled:hover { background-color: color-mix(in srgb, var(--rl-petale) 90%, var(--rl-sur-petale)); }
+@media (max-width: 760px) {
+  .rl-selecteur { max-width: 110px; }
+  .rl-selecteur .rl-selecteur-bouton { padding: 0 4px; gap: 4px; font-size: 14px; }
+  .rl-selecteur-bouton svg { width: 15px; }
+  .rl-choix button { min-height: 44px; }
+  .rl-choix .rl-choix-champ { font-size: 16px; }
+}

@@ -332,7 +332,7 @@ test.describe("modes d'affichage", () => {
     await page.screenshot({ path: path.join(CAPTURES, "theme-nuit.png") });
     const fond = () => page.locator(".canevas").evaluate((e) => getComputedStyle(e).backgroundColor);
     const sombre = await fond();
-    await page.getByRole("button", { name: "Basculer jour / nuit" }).click();
+    await page.getByRole("button", { name: "Passer au thème jour" }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "jour");
     expect(await fond()).not.toBe(sombre);
     await page.waitForTimeout(300);

@@ -4,7 +4,7 @@
 // est descendue de 16 unités pour que la ligne « Alimentée par » de la mission tienne avant la carte suivante.
 // Les fichiers (public/demo) sont réels (lecture, forme d'onde, vignettes PDF) ; les missions et agents ne le sont pas.
 // ════════════════════════════════════════════════════════════════════════════════════════════════════════════
-import type { Asset, EtatBoard, MissionResume, ObjetBoard } from "../types";
+import type { Approbation, Asset, EtatBoard, MissionResume, ObjetBoard } from "../types";
 import type { Inspection } from "../api";
 import { chronologieJournalDemo, tentativesJournalDemo } from "../fichiers/journal-demo";
 
@@ -102,15 +102,25 @@ export function fixtureDemo(): EtatBoard {
   return { espace: "accueil", objets, liens };
 }
 
-export function inspectionDemo(missionId: string): Inspection {
+// Une seule demande fictive alimente la cloche, la carte et le détail.
+const maquette = missionDemo.taches[1]!;
+export const approbationDemo: Approbation = {
+  id: "AP-demo1", mission_id: missionDemo.id, tache_id: maquette.id, type: maquette.type, niveau: maquette.niveau,
+  demandeur: "Designer (démo)", travail: maquette.libelle ?? maquette.type, cree: MAINTENANT - 7200,
+};
+
+export function inspectionDemo(missionId: string, decision?: boolean): Inspection {
   const m = missionDemo;
   return {
     id: missionId, objectif: m.objectif, statut: m.statut, source: "démo", demandeur: "démo", cree: T0,
     description: "Remplacer l'accueil par un aperçu du Board, puis ouvrir une PR avec ses tests Playwright.",
     tags: ["Accueil", "PR"],
-    taches: m.taches.map((t, i) => ({
+    taches: m.taches.map(t => ({
       ...t, essais_max: 3, tentatives: t.id === "TA-demo3" ? tentativesJournalDemo : [],
-      approbations: i === 1 ? [{ id: "AP-demo1", statut: "en_attente", demandeur: "Designer (démo)", decide_par: null, cree: Date.now() / 1000 - 7200 }] : [],
+      approbations: t.id === approbationDemo.tache_id && missionId === approbationDemo.mission_id ? [{
+        id: approbationDemo.id, statut: decision === undefined ? "en_attente" : decision ? "approuvee" : "refusee",
+        demandeur: approbationDemo.demandeur, decide_par: decision === undefined ? null : "Démo", cree: approbationDemo.cree,
+      }] : [],
     })),
     artefacts: [],
     chronologie: [

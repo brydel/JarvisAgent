@@ -57,7 +57,7 @@ export function ProductStudio({ source }: { source: Source }) {
     aller("board", { carte: id });
   };
   return <div className="product-app">
-    <ProductNav recherche={search} setRecherche={["agents", "missions", "fichiers", "connaissances"].includes(vue) ? setSearch : undefined} />
+    <ProductNav source={source} recherche={search} setRecherche={["agents", "missions", "fichiers", "connaissances"].includes(vue) ? setSearch : undefined} />
     <main className="product-main" id="contenu-produit">
       {error && <div className="p-error" role="alert"><span>{error}</span><button className="p-button p-quiet" onClick={refresh}><RefreshCw size={16} strokeWidth={1.5}/>Réessayer</button></div>}
       {!data && !error && <div className="p-loading" role="status">Chargement</div>}

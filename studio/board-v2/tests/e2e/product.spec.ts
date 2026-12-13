@@ -1,10 +1,16 @@
 import fs from "node:fs";
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 const output = path.resolve("../../reports/product-studio");
 test.beforeAll(() => fs.mkdirSync(output, { recursive: true }));
 test.use({ reducedMotion: "reduce" });
+
+async function autreSection(page: Page, nom: string) {
+  const barre = page.locator(".product-nav");
+  await barre.getByRole("button", { name: "Autres sections", exact: true }).click();
+  await barre.getByRole("button", { name: nom, exact: true }).click();
+}
 
 for (const [name, width, height] of [["desktop", 1440, 1000], ["mobile", 390, 844]] as const) {
   test(`accueil et navigation ${name}`, async ({ page }) => {
@@ -15,7 +21,7 @@ for (const [name, width, height] of [["desktop", 1440, 1000], ["mobile", 390, 84
     await expect(page.getByRole("heading", { name: "Cadre une mission sur le Board, tes agents la mènent", exact: true })).toBeVisible();
     await page.screenshot({ path: path.join(output, `accueil-${name}.png`) });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Agents", exact: true }).click();
+    await autreSection(page, "Agents");
     await expect(page.locator(".p-agent-card")).toHaveCount(6);
     await page.screenshot({ path: path.join(output, `agents-${name}.png`) });
     await page.locator(".p-agent-card").first().click();
@@ -41,8 +47,8 @@ test("brouillon conserve entre vues, controle sans inference", async ({ page }) 
   const initial = await page.locator("#agent-brief").inputValue();
   const next = initial + "\nToujours fournir les limites et les preuves de verification.";
   await page.locator("#agent-brief").fill(next);
-  await page.getByRole("button", { name: "Accueil", exact: true }).click();
-  await page.getByRole("button", { name: "Agents", exact: true }).click();
+  await autreSection(page, "Accueil");
+  await autreSection(page, "Agents");
   await page.locator(".p-agent-card").first().click();
   await expect(page.locator("#agent-brief")).toHaveValue(next);
   await page.getByRole("button", { name: /V.rifier les consignes/ }).click();
@@ -54,7 +60,8 @@ test("brouillon conserve entre vues, controle sans inference", async ({ page }) 
 test("routes utiles et retour au vrai Board", async ({ page }) => {
   await page.goto("/v2/?demo=1&vue=accueil");
   for (const route of ["Missions", "Références", "Fichiers", "Configuration"]) {
-    await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: route, exact: true }).click();
+    if (route === "Références" || route === "Configuration") await autreSection(page, route);
+    else await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: route, exact: true }).click();
     await expect(page.locator(".p-page h1")).toBeVisible();
     await page.screenshot({ path: path.join(output, `${route.toLowerCase()}.png`) });
   }

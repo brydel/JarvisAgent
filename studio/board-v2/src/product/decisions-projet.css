@@ -1,0 +1,92 @@
+.rw-decisions {
+  display: flex;
+  flex: 0 0 36px;
+}
+
+.rw-decisions .rw-decisions-cloche {
+  position: relative;
+  width: 36px;
+  height: 36px;
+}
+
+.rw-decisions-cloche[aria-expanded="true"] {
+  color: var(--rl-glace);
+  background: var(--rl-survol);
+}
+
+.rw-decisions-cloche > span {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  min-width: 16px;
+  box-sizing: border-box;
+  padding: 0 3px;
+  border-radius: 10px;
+  background: var(--rl-petale);
+  color: var(--rl-sur-petale);
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* Positionnement relatif à la barre, même lorsque la cloche se décale sur mobile. */
+.rw-decisions-liste {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 6px);
+  right: 10px;
+  width: min(344px, calc(100% - 20px));
+  max-height: min(420px, 65dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  padding: 6px;
+  border-radius: 16px;
+  border: 1px solid var(--rl-bord);
+  background: var(--rl-panneau);
+  background: color-mix(in srgb, var(--rl-panneau) 97%, var(--rl-voile));
+  backdrop-filter: blur(18px);
+  box-shadow: 0 16px 44px color-mix(in srgb, var(--rl-ombre) 22%, var(--rl-halo));
+  color: var(--rl-titre);
+  white-space: normal;
+}
+
+.rw-decisions-titre {
+  padding: 9px 10px 12px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--rl-filet);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.rw-decisions-liste .rw-decisions-ligne {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  text-align: left;
+  font: inherit;
+  color: var(--rl-discret);
+  cursor: pointer;
+}
+
+.rw-decisions-ligne > span { min-width: 0; }
+.rw-decisions-ligne > svg { flex: none; }
+.rw-decisions-ligne strong,
+.rw-decisions-ligne small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.rw-decisions-ligne strong { font-size: 13px; font-weight: 600; color: var(--rl-titre); }
+.rw-decisions-ligne small { margin-top: 3px; font-size: 12px; }
+.rw-decisions-ligne:is(:hover, :focus-visible) { background: var(--rl-survol); }
+.rw-decisions button:focus-visible { outline: 2px solid var(--rl-glace); outline-offset: 1px; }

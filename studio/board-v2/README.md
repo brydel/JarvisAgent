@@ -28,6 +28,19 @@ La commande `jarvis mission studio` ouvre l’accueil de Roseline dans la sessio
 - **Démo** — `/v2/?demo=1&vue=projets`. Les projets restent en mémoire pendant la navigation. Recharger la page efface les modifications. Le site statique combiné se construit dans [studio/roseline](../roseline/README.md).
 - **Vérification** — Après le build, `npx playwright test projets.spec.ts` exerce la démo, le guide, le cadrage mobile et la reprise après une erreur d’écriture dans une session de test isolée.
 
+## Navigation dans Roseline
+
+**Board**, **Missions** et **Fichiers** sont accessibles depuis la même barre. Le menu « Autres sections » ouvre aussi l’accueil, les agents, les références, le journal des sessions, l’activité et la configuration. La signature Roseline ramène à « Mes projets ».
+
+- Le nom du projet ouvre un sélecteur avec recherche, navigation par flèches et création d’un Board vide. La première carte l’inscrit dans la liste des projets locaux.
+- Les changements de section conservent en mémoire la sélection et les filtres du Board ainsi que les cibles ouvertes dans Missions et Fichiers. Changer de projet réinitialise ces raccourcis. Les boutons Précédent et Suivant du navigateur relisent l’adresse.
+- Fichiers relie plusieurs projets. La destination de l’import est indiquée près du bouton d’ajout. Le journal est aussi accessible directement avec `?vue=fichiers&journal=1`.
+- La cloche et l’aperçu du Board montrent les demandes reliées aux cartes mission du projet actif. Cliquer sur une demande ouvre sa carte. Seuls les boutons du panneau de détails envoient la décision. Le serveur reste responsable des autorisations.
+- Sur le Board, `/` ou `Ctrl/Cmd + F` active la recherche et `Ctrl/Cmd + K` ouvre la palette. Dans les autres sections équipées d’une recherche, `Ctrl/Cmd + K` active le champ. Échap ferme les menus et rend le focus au bouton.
+- L’effet de proximité des icônes s’inspire du [Dock de React Bits](https://reactbits.dev/components/dock). Le menu reprend Spotlight Card. Les effets suivent la souris au rythme du rendu du navigateur et respectent la réduction des animations. La [licence](public/react-bits-LICENSE.txt) est livrée avec le produit.
+
+Après compilation, `npx playwright test navigation.spec.ts decisions-projet.spec.ts` vérifie notamment la navigation sans rechargement, le retour au Board, la séparation des demandes et les écrans étroits. Exécuter `npx playwright test references.spec.ts` dans une session de test neuve, car son premier parcours vérifie que la bibliothèque est vide.
+
 ## Autres vues
 
 - Ouvrir : `jarvis mission studio` (affiche le lien V2), ou `/v2/?demo=1` pour les données fictives signalées « DÉMO ».

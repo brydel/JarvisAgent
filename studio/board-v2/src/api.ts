@@ -4,7 +4,7 @@
 //                  jamais présenté comme des missions ou des agents réels.
 import { calculerRelations, creeraitBoucle, phraseBlocage } from "./relations/effets";
 import type { Approbation, Asset, DeltaBoard, EspaceBoard, EtatBoard, Evenement, LienBoard, ObjetBoard, ReglagesBoard, Relecture, StyleLien } from "./types";
-import { fixtureDemo, inspectionDemo } from "./demo/fixture";
+import { approbationDemo, fixtureDemo, inspectionDemo } from "./demo/fixture";
 import type { DemandeMission } from "./components/DialogueMission";
 
 const ENTETE = { "Content-Type": "application/json", "X-Jarvis-Studio": "1" } as const;
@@ -334,13 +334,20 @@ export class SourceDemo implements Source {
     const hote = (() => { try { return new URL(url).hostname; } catch { return url; } })();
     return { url, hote, titre: hote, description: "Aperçu indisponible en mode démo (aucune requête réseau).", site: "", image: null, favicon: null };
   }
+  private decisionDemo?: boolean;
   async inspection(missionId: string) {
-    return inspectionDemo(missionId);
+    return inspectionDemo(missionId, this.decisionDemo);
   }
   async approbations() {
-    return [];
+    return this.decisionDemo === undefined && this.etat.objets.some(o => o.mission_id === approbationDemo.mission_id)
+      ? [approbationDemo] : [];
   }
-  async decider() {}
+  async decider(id: string, accord: boolean) {
+    if (id !== approbationDemo.id || this.decisionDemo !== undefined) return;
+    this.decisionDemo = accord;
+    this.etat.objets = this.etat.objets.map(o => o.mission?.id === approbationDemo.mission_id
+      ? { ...o, mission: { ...o.mission, approbations_en_attente: 0 } } : o);
+  }
   async commentaires(objetId: string) {
     return this.commentairesDemo.get(objetId) ?? [];
   }

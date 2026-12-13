@@ -24,14 +24,14 @@ class StudioBoundary extends Component<{ children: ReactNode }, { failed: boolea
   render() { return this.state.failed ? <main className="porte-v2" role="alert"><h1>L'espace n'a pas pu s'afficher</h1><p>Tes données enregistrées restent sur le serveur</p><button className="p-button p-primary" onClick={() => location.reload()}>Recharger</button></main> : this.props.children; }
 }
 function Pages({ source: origine, charge }: { source: Source; charge?: number }) {
-  const { vue } = useStudioNavigation();
-  const espace = espaceDeLUrl(new URLSearchParams(location.search));
+  const { vue, parametres } = useStudioNavigation();
+  const espace = espaceDeLUrl(parametres);
   const source = useMemo(() => origine.demo ? sourceProjetDemo(origine, espace)
     : espace === origine.espace ? origine : new SourceReelle(espace), [origine, espace]);
   if (vue === "projets") return <Suspense fallback={<div className="p-loading" role="status">Ouverture des projets</div>}><Projets source={source}/></Suspense>;
-  if (vue === "fichiers") return <Suspense fallback={<div className="p-loading" role="status">Ouverture du graphe de mémoire</div>}><Fichiers source={source}/></Suspense>;
-  if (vue === "references" || vue === "connaissances") return <Suspense fallback={<div className="p-loading" role="status">Ouverture de la bibliothèque</div>}><References source={source}/></Suspense>;
-  return vue === "board" ? <Suspense fallback={<div className="p-loading" role="status">Ouverture du Board</div>}><Workspace key={source.espace} source={source} charge={charge}/></Suspense> : <ProductStudio source={source}/>;
+  if (vue === "fichiers") return <Suspense fallback={<div className="p-loading" role="status">Ouverture du graphe de mémoire</div>}><Fichiers key={source.espace} source={source}/></Suspense>;
+  if (vue === "references" || vue === "connaissances") return <Suspense fallback={<div className="p-loading" role="status">Ouverture de la bibliothèque</div>}><References key={source.espace} source={source}/></Suspense>;
+  return vue === "board" ? <Suspense fallback={<div className="p-loading" role="status">Ouverture du Board</div>}><Workspace key={source.espace} source={source} charge={charge}/></Suspense> : <ProductStudio key={source.espace} source={source}/>;
 }
 export function App() {
   const params = useMemo(() => new URLSearchParams(location.search), []);
