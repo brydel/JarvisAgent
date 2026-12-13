@@ -558,6 +558,17 @@ def _verifier_sources(c, tenant_id: str, espace: str, versions: dict[str, int]) 
         raise MissionError("conflit", "Une carte source a changé. Vérifiez le contexte avant de relancer.")
 
 
+def verifier_plafond_equipe(nombre: int) -> None:
+    try:
+        plafond = config.settings()["general"]["max_agents"]
+    except (KeyError, TypeError, ValueError, OSError) as exc:
+        raise MissionError("board", "Impossible de vérifier la limite d'agents du poste.") from exc
+    if type(plafond) is not int or not 0 <= plafond <= 64:
+        raise MissionError("board", "La limite d'agents du poste est invalide.")
+    if nombre > plafond:
+        raise MissionError("board", f"Le plafond d’agents du poste est fixé à {plafond}.")
+
+
 def _analyses_documentaires(demande: dict, document: str, fournisseur: str) -> list[dict]:
     """Un travail par rôle choisi. Aucun profil de code, mandat ou outil ne vient de la requête."""
     travaux = [{"document": document}]
@@ -572,14 +583,7 @@ def _analyses_documentaires(demande: dict, document: str, fournisseur: str) -> l
             raise MissionError("board", "Rôle documentaire inconnu.")
         if len(set(equipe)) != len(equipe):
             raise MissionError("board", "Chaque rôle ne peut être choisi qu'une fois.")
-        try:
-            plafond = config.settings()["general"]["max_agents"]
-        except (KeyError, TypeError, ValueError, OSError) as exc:
-            raise MissionError("board", "Impossible de vérifier la limite d'agents du poste.") from exc
-        if type(plafond) is not int or not 0 <= plafond <= 64:
-            raise MissionError("board", "La limite d'agents du poste est invalide.")
-        if len(equipe) > plafond:
-            raise MissionError("board", f"Le plafond d’agents du poste est fixé à {plafond}.")
+        verifier_plafond_equipe(len(equipe))
         travaux = [{"document": document, "role_documentaire": role} for role in equipe]
     return [missions._valider_spec({"type": "analyse_document", "niveau": "L1", "capacites": ["analyse"],
                                     "fournisseur": fournisseur, "travail": travail}) for travail in travaux]
@@ -663,8 +667,12 @@ def espaces(tenant_id: str) -> list[dict]:
 def _resumes_missions(c, tenant_id: str, choix: str, params: tuple) -> tuple[dict, dict]:
     """Résumés ({mission_id: résumé}) et artefacts ({mission_id: [artefacts]}) des missions des objets choisis, en
     six requêtes groupées quel que soit le nombre de missions. `choix` : sous-requête rendant les mission_id."""
+    premiere = ("CAST(e.protocole AS json) -> 'taches' ->> 0" if backend().nom == "postgres"
+                else "CASE WHEN json_valid(e.protocole) THEN json_extract(e.protocole, '$.taches[0]') END")
     missions = {m["id"]: {**dict(m), "taches": [], "agents": [], "approbations_en_attente": 0} for m in c.execute(
-        f"SELECT id, objectif, statut, cree FROM missions WHERE tenant_id=? AND id IN ({choix})", (tenant_id, *params))}
+        f"SELECT id, objectif, statut, cree, CASE WHEN source='board-laboratoire' THEN (SELECT {premiere} "
+        "FROM board_evaluations e WHERE e.tenant_id=missions.tenant_id AND e.mission_id=missions.id) END AS variante_a "
+        f"FROM missions WHERE tenant_id=? AND id IN ({choix})", (tenant_id, *params))}
     artefacts: dict[str, list] = {}
     if not missions:
         return missions, artefacts
@@ -707,13 +715,18 @@ def _resumes_missions(c, tenant_id: str, choix: str, params: tuple) -> tuple[dic
         d = json.loads(e["donnees"])
         outils[d.get("tentative_id", "")] = d.get("outils") or []
     for m in missions.values():
+        # Les deux tâches ont la même heure et des identifiants aléatoires. Rétablir l’ordre du protocole.
+        premiere_id = m.pop("variante_a")
+        if premiere_id and len(m["taches"]) == 2 and any(t["id"] == premiere_id for t in m["taches"]):
+            m["laboratoire"] = True
+            m["taches"].sort(key=lambda t: t["id"] != premiere_id)
         faites = sum(1 for t in m["taches"] if t["statut"] == "SUCCEEDED")
         m.update(faites=faites, total=len(m["taches"]),
                  progression=round(100 * faites / len(m["taches"])) if m["taches"] else 0)
         for a in m["agents"]:
             a["outils"] = outils.get(a["id"], [])
     for a in c.execute(f"SELECT id, mission_id, fournisseur, factice, revue, contenu FROM artefacts WHERE tenant_id=? "
-                       f"AND mission_id IN ({choix}) ORDER BY cree", (tenant_id, *params)):
+                       f"AND type<>'evaluation' AND mission_id IN ({choix}) ORDER BY cree", (tenant_id, *params)):
         d = dict(a)
         artefacts.setdefault(d.pop("mission_id"), []).append(d)
     return missions, artefacts

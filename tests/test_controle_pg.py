@@ -22,6 +22,8 @@ import test_jarvis  # noqa: F401 — environnement isolé
 import test_atelier
 import test_atelier_api
 import test_orchestre_atelier
+import test_journal_memoire
+import test_laboratoire
 import test_automatisations_memoire
 import test_board_fondations
 import test_board_intelligence
@@ -126,6 +128,8 @@ _rejouer(test_memoire_orchestre.MemoireOrchestreTest, test_memoire_orchestre.Api
 _rejouer(test_mesures_competences.MesuresTest, test_registre_competences.RegistreCompetencesTest,
          test_registre_competences.ApiRegistreTest)
 _rejouer(test_atelier.AtelierTest, test_atelier_api.ApiAtelierTest, test_orchestre_atelier.OrchestreAtelierTest)
+_rejouer(test_laboratoire.LaboratoireTest, test_laboratoire.ApiLaboratoireTest)
+_rejouer(test_journal_memoire.JournalMemoireTest)
 # effets des relations (blocage, boucles, alimentation, citations) et file de relecture, sur PostgreSQL réel
 _rejouer(test_board_intelligence.BlocageTest, test_board_intelligence.CycleTest, test_board_intelligence.AlimentationTest,
          test_board_intelligence.InspireTest, test_board_intelligence.RelectureTest, test_board_intelligence.ApiIntelligenceTest)
@@ -274,6 +278,38 @@ class MigrationTest(unittest.TestCase):
     def tearDown(self):
         mi.utiliser(None)
         admin.supprimer_base(self.BASE_M)
+
+    def test_sqlite_vers_postgres_conserve_les_essais_et_les_decisions(self):
+        from jarvis import laboratoire
+
+        mi.utiliser(None)
+        test_missions._reinitialiser()
+        org = mi.tenant_local()
+        mi.declarer_connexion(org, "factice", "factice")
+        note = mi.board_ajouter(org, "accueil", "note", "Budget à migrer", auteur="test", analyser=False)
+        plan = test_laboratoire.protocole(note["objet_id"])
+        apercu = laboratoire.traiter(org, {**test_laboratoire.ACTION, "plan": plan})
+        commande = test_laboratoire.accord(plan, apercu)
+        mid = laboratoire.traiter(org, commande)["mission_id"]
+        poste = mi.enroler_executant(org, "poste", capacites=["analyse"], fournisseurs=["factice"])
+        cr = coureur.Coureur(coureur.TransportLocal(*poste), {"factice": ad.Factice()})
+        for _ in range(2):
+            cr.tour()
+        ouvrir = {"espace": "accueil", "mission_id": mid, "action": "ouvrir"}
+        essai = laboratoire.traiter(org, ouvrir)
+        avis = {**ouvrir, "action": "decider", "choix": "a", "motif": "preuves", "revision": 0,
+                "empreinte": essai["empreinte"]}
+        laboratoire.traiter(org, avis)
+        laboratoire.traiter(org, {**avis, "choix": "egalite", "revision": 1})
+        avant = laboratoire.traiter(org, ouvrir)
+        admin.supprimer_base(self.BASE_M)
+        dsn = admin.preparer(self.BASE_M)
+        bilan = admin.migrer_depuis_sqlite(mi.chemin_base(), self.BASE_M)
+        self.assertEqual((bilan["board_evaluations"], bilan["board_verdicts"]), (1, 2))
+        mi.utiliser(BackendPostgres(dsn))
+        self.assertEqual(laboratoire.traiter(org, ouvrir), avant)
+        self.assertTrue(laboratoire.traiter(org, commande)["doublon"])
+        self.assertEqual(laboratoire.traiter(org, {**avis, "revision": 2})["revision"], 3)
 
     def test_sqlite_vers_postgres_verifie(self):
         mi.utiliser(None)  # SQLite : une vraie installation personnelle, avec une mission menée à terme

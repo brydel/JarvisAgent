@@ -326,6 +326,10 @@ class Coureur:
             if adaptateur is None:
                 sortie = {"issue": "fournisseur_indisponible", "contenu": "",
                           "erreur": f"adaptateur « {env['fournisseur']} » absent de cet exécutant", "factice": False}
+            elif (env.get("mission_source") == "board-laboratoire" and
+                  getattr(adaptateur, "mode_auth", None) != env["mode_auth"]):
+                sortie = {"issue": "echec", "contenu": "", "factice": False,
+                          "erreur": "Le mode de connexion du poste diffère de celui approuvé pour cette comparaison."}
             else:
                 try:
                     with tempfile.TemporaryDirectory(prefix="jarvis-pieces-") as d:
@@ -351,6 +355,7 @@ class Coureur:
             frustration = memoire.expurger(frustration)[:proto.FRUSTRATION_MAX] or None
         resultat = proto.resultat(env, sortie["issue"], contenu=sortie.get("contenu", ""),
                                   erreur=sortie.get("erreur", ""), fournisseur=env["fournisseur"],
+                                  consommation=sortie.get("consommation"),
                                   factice=bool(sortie.get("factice")), outils=sortie.get("outils"), frustration=frustration)
         try:
             proto.valider_resultat(resultat)

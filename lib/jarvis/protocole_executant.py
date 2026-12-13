@@ -80,6 +80,14 @@ def valider_tache(env: object) -> dict:
         raise EnveloppeInvalide("tâche : délai hors bornes (1 s à 24 h)")
     if not all(isinstance(c, str) for c in env["capacites"]):
         raise EnveloppeInvalide("tâche : capacités mal formées")
+    if env.get("mission_source") == "board-laboratoire" and (
+        env.get("mode_auth") not in ("api", "abonnement", "factice") or
+        (env["fournisseur"] == "factice") != (env.get("mode_auth") == "factice") or
+        env["niveau"] != "L1" or env["travail"].get("type") != "analyse_document" or
+        set(env["travail"]) != {"type", "role_documentaire", "document"} or
+        env.get("essais_max") != 1 or "contrats" not in env
+    ):
+        raise EnveloppeInvalide("tâche : protocole de comparaison invalide")
     if "contrats" in env:
         from . import contrats, specifications
         try:
@@ -109,6 +117,8 @@ def valider_resultat(env: object) -> dict:
         raise EnveloppeInvalide(f"résultat : contenu trop long ({len(contenu)} > {TAILLE_MAX_CONTENU})")
     if env["issue"] == "reussi" and not contenu.strip():
         raise EnveloppeInvalide("résultat : une réussite sans contenu n'est pas une preuve")
+    if "consommation" in env and not consommation_valide(env["consommation"]):
+        raise EnveloppeInvalide("résultat : relevé de consommation invalide")
     if "frustration" in env:
         note = env["frustration"]
         if not isinstance(note, str) or not note.strip() or len(note) > FRUSTRATION_MAX:
@@ -121,8 +131,20 @@ def valider_resultat(env: object) -> dict:
     return env
 
 
+def consommation_valide(releve: object) -> bool:
+    """Compteurs agrégés du CLI. L’entrée inclut le cache. Un coût absent reste inconnu."""
+    if (not isinstance(releve, dict) or not releve
+            or set(releve) - {"entree", "sortie", "cache_lu", "cache_ecrit", "micro_usd"}
+            or any(type(n) is not int or not 0 <= n <= (10**12 if k == "micro_usd" else 10**9)
+                   for k, n in releve.items())):
+        return False
+    return (set(releve) == {"micro_usd"} or {"entree", "sortie"} <= set(releve)
+            and releve.get("cache_lu", 0) + releve.get("cache_ecrit", 0) <= releve["entree"])
+
+
 def resultat(tache: dict, issue: str, *, contenu: str = "", erreur: str = "", fournisseur: str = "",
-             factice: bool = False, outils: list | None = None, frustration: str | None = None) -> dict:
+             factice: bool = False, outils: list | None = None, frustration: str | None = None,
+             consommation: dict | None = None) -> dict:
     """Construit le résultat d'une tentative, lié à son bail (jeton de clôture) et à sa clé d'idempotence."""
     return {
         "version": VERSION,
@@ -135,6 +157,7 @@ def resultat(tache: dict, issue: str, *, contenu: str = "", erreur: str = "", fo
         "erreur": erreur[:2000],
         "fournisseur": fournisseur,
         "factice": factice,
+        **({"consommation": consommation} if consommation_valide(consommation) and not factice else {}),
         **({"frustration": frustration} if frustration is not None else {}),
         **({"outils": [{k: str(v)[:200] for k, v in o.items() if k in ("outil", "detail")} for o in outils][:OUTILS_MAX]}
            if outils else {}),

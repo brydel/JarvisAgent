@@ -124,7 +124,8 @@ def _voisinage(c, tenant_id: str, liens: list) -> tuple[dict, dict, set]:
                            (tenant_id, *lot)):
             missions[m["id"]] = {"statut": m["statut"], "objectif": m["objectif"]}
         livrees |= {a["mission_id"] for a in c.execute(
-            f"SELECT DISTINCT mission_id FROM artefacts WHERE tenant_id=? AND revue='acceptee' AND mission_id IN ({marques})",
+            "SELECT DISTINCT mission_id FROM artefacts WHERE tenant_id=? AND revue='acceptee' AND type<>'evaluation' "
+            f"AND mission_id IN ({marques})",
             (tenant_id, *lot))}
     return cartes, missions, livrees
 
@@ -344,7 +345,8 @@ def _matiere(c, tenant_id: str, s, meta: dict) -> tuple[str, str, str]:
     accepté par la revue du moteur ; les autres leur contenu, ou à défaut leur titre, description et résumé."""
     if s["type"] == "mission" and s["mission_id"]:
         a = c.execute("SELECT id, contenu, fournisseur, factice FROM artefacts WHERE tenant_id=? AND mission_id=? AND "
-                      "revue='acceptee' ORDER BY cree DESC LIMIT 1", (tenant_id, s["mission_id"])).fetchone()
+                      "type<>'evaluation' AND revue='acceptee' ORDER BY cree DESC LIMIT 1",
+                      (tenant_id, s["mission_id"])).fetchone()
         if a is None:
             return "", "", "en_attente"
         return (a["contenu"] or "", f"livrable {a['id']} de la mission {s['mission_id']} (carte {s['id']}, produit par "

@@ -41,7 +41,8 @@ def _est_livrable(c, tenant_id: str, o) -> bool:
         meta = {}
     if isinstance(meta.get("livrable_de"), str) and meta["livrable_de"]:
         return True
-    return bool(o["mission_id"]) and c.execute("SELECT 1 FROM artefacts WHERE tenant_id=? AND mission_id=? LIMIT 1",
+    return bool(o["mission_id"]) and c.execute("SELECT 1 FROM artefacts WHERE tenant_id=? AND mission_id=? "
+                                               "AND type<>'evaluation' LIMIT 1",
                                                (tenant_id, o["mission_id"])).fetchone() is not None
 
 
@@ -169,7 +170,7 @@ def file(tenant_id: str, *, espace: str | None = None, toutes: bool = False, lim
             extrait = l["debut"] or ""
             if not extrait.strip() and l["mission_id"]:
                 a = c.execute("SELECT substr(contenu, 1, 400) AS debut FROM artefacts WHERE tenant_id=? AND mission_id=? "
-                              "ORDER BY cree DESC LIMIT 1", (tenant_id, l["mission_id"])).fetchone()
+                              "AND type<>'evaluation' ORDER BY cree DESC LIMIT 1", (tenant_id, l["mission_id"])).fetchone()
                 extrait = (a["debut"] if a else "") or ""
             sortie.append({**_publique(l), "titre": _titre(l), "type": l["type"], "mission_id": mission,
                            "carte_supprimee": bool(l["supprime"]), "extrait": extrait, "nature": "donnee_non_fiable"})
