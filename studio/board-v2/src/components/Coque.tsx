@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { useStore } from "@xyflow/react";
 import {
-  ChevronDown, ClipboardPaste, Ellipsis, File, Grid3x3, ListFilter, Image as IconeImage,
+  GitFork, ChevronDown, ClipboardPaste, Ellipsis, File, Grid3x3, ListFilter, Image as IconeImage,
   Folder, Link2, Maximize, Minus, Mic, PenLine, Plus, Presentation, Rocket, Type, Upload, Video,
 } from "lucide-react";
 import { BoutonCommande, useCommandes } from "../commandes/react";
@@ -59,6 +59,10 @@ export const SousBarre = memo(function SousBarre({ compteurs, filtre, setFiltre,
           </button>
         </div>
       </div>
+      <button type="button" aria-label="Connexions" className="ouvrir-connexions" aria-haspopup="dialog"
+        title="Connexions · Ajouter une condition" onClick={() => executer("relation.connexions", "bouton")}>
+        <GitFork size={17} aria-hidden/><span>Connexions</span>
+      </button>
       <div className="zoom" role="group" aria-label="Zoom">
         <BoutonCommande id="vue.zoomArriere"><Minus size={16} /></BoutonCommande>
         <output aria-live="polite">{Math.round(zoom * 100)}%</output>

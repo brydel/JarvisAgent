@@ -49,3 +49,20 @@
   position: fixed; inset: auto 50% 5%; translate: 50% 0; width: max-content; z-index: 100;
   border: 1px solid var(--rl-bord); border-radius: 32px; background: var(--rl-panneau); padding: 10px 22px;
 }
+
+/* Accès aux connexions depuis le Board, même sans sélection. */
+.subbar .ouvrir-connexions {
+  display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 8px;
+  height: 36px; padding: 0 12px; border: 1px solid var(--border-card); border-radius: var(--radius-sm);
+  background: var(--surface-inset); font-size: 13px; color: var(--text-primary); cursor: pointer;
+}
+.subbar .ouvrir-connexions svg { color: var(--rl-petale); transform: rotate(180deg); }
+.subbar .ouvrir-connexions:hover { background: var(--surface-hover); }
+@media (max-width: 620px), (min-width: 1501px) and (max-width: 1760px) {
+  .subbar .ouvrir-connexions { width: 36px; padding: 0; }
+  .subbar .ouvrir-connexions span { display: none; }
+}
+@media (max-width: 370px) {
+  .subbar .zone-filtres:not(.ouverte) .filtres-replies span { display: none; }
+  .subbar .filtres-replies { padding: 0 8px; }
+}

@@ -16,7 +16,8 @@ import { MenuContextuel } from "../commandes/MenuContextuel";
 import { BoutonCommande } from "../commandes/react";
 import { BarreAjout, type Filtre } from "../components/Coque";
 import type { Instantane } from "../donnees/store";
-import { RelationEdge, couleurRelation, type DonneesLien } from "../edges/RelationEdge";
+import { RelationEdge, couleurBranche, couleurRelation, type BrancheLien, type DonneesLien } from "../edges/RelationEdge";
+import { LIBELLES_CRITERES, lireRegle, testerCritere } from "../relations/aiguillage";
 import { EFFETS, lireFleche } from "../relations/effets";
 import { ui, useUi } from "../etat/ui";
 import { PlanNode, TacheNode } from "../nodes/CartesTravail";
@@ -55,6 +56,21 @@ const OUTILS_DIRECTS = new Set(["selection", "main"]);
 const SANS_RELATION: Edge<DonneesLien>[] = [];
 type Noeud = Node<DonneesNoeud>;
 
+function titreBranche(o: ObjetBoard) {
+  return (o.meta.titre || o.mission?.objectif || o.asset?.nom || o.contenu.slice(0, 80).trim() || o.type).slice(0, 80);
+}
+
+function decrireBranche(regle: string, source: ObjetBoard, cible: ObjetBoard, ouvrir: BrancheLien["ouvrir"]): BrancheLien | undefined {
+  const lecture = lireRegle(regle);
+  if (!lecture) return;
+  const { branche, critere } = lecture;
+  const reponse = testerCritere(source, critere);
+  const etat = reponse === null ? "indeterminee" : reponse === (branche === "oui") ? "active" : "inactive";
+  const statut = etat === "indeterminee" ? "indéterminée" : etat;
+  const aide = `${branche === "oui" ? "Oui" : "Non"} — branche ${statut}. ${LIBELLES_CRITERES[critere]} sur « ${titreBranche(source)} » vers « ${titreBranche(cible)} ». Modifier l’aiguillage.`;
+  return { branche, etat, aide, ouvrir };
+}
+
 interface Props {
   source: Source;
   etat: Instantane | null;
@@ -88,10 +104,16 @@ export function Canevas({ source, etat, b, filtre, priorite, recherche, selectio
   const { guides, enCours, onNodesChange, onNodeDragStart, onNodeDragStop } = useGlisser(rf, b, setNoeuds);
 
   /* ---------------------------------------------------------------- nœuds et relations dérivés du store ---- */
-  const sources = useMemo(() => {
+  const { sources, ciblesOui } = useMemo(() => {
     const m = new Map<string, number>();
-    for (const l of etat?.liens ?? []) m.set(l.cible_id, (m.get(l.cible_id) ?? 0) + 1);
-    return m;
+    const ciblesOui = new Map<string, string>();
+    for (const l of etat?.liens ?? []) {
+      m.set(l.cible_id, (m.get(l.cible_id) ?? 0) + 1);
+      if (!l.cotes && l.style === "alimente" && l.regle && lireRegle(l.regle)?.branche === "oui") {
+        ciblesOui.set(l.source_id, l.cible_id);
+      }
+    }
+    return { sources: m, ciblesOui };
   }, [etat?.liens]);
   // mode concentration (et présentation) : seul le cadre visé et son contenu restent nets
   const nets = useMemo(() => {
@@ -137,18 +159,23 @@ export function Canevas({ source, etat, b, filtre, priorite, recherche, selectio
   const aretes = useMemo<Edge<DonneesLien>[]>(() => {
     const parId = new Map((etat?.objets ?? []).map((o) => [o.id, o]));
     return (etat?.liens ?? []).map((l) => {
-      // ce que la flèche fait en ce moment, lu dans le résumé que le serveur a calculé pour ses deux cartes
-      const lecture = lireFleche(l, parId.get(l.source_id), parId.get(l.cible_id));
+      const depart = parId.get(l.source_id), cible = parId.get(l.cible_id);
+      const estompe = Boolean(nets && !(nets.has(l.source_id) && nets.has(l.cible_id)));
+      const aiguillage = l.style === "alimente" && l.regle && depart && cible
+        ? decrireBranche(l.regle, depart, cible, b.ouvrirAiguillage) : undefined;
+      if (!l.cotes && aiguillage?.branche === "non") aiguillage.cibleOui = ciblesOui.get(l.source_id);
+      // Seul le bouton d'aiguillage édite une branche. Les autres liens gardent leur libellé modifiable.
+      const lecture = aiguillage ? undefined : lireFleche(l, depart, cible);
+      const couleur = aiguillage ? couleurBranche(aiguillage.etat) : couleurRelation(l.style, lecture?.etat);
       return {
         id: l.id, source: l.source_id, target: l.cible_id, type: "relation",
-        data: { libelle: l.libelle, style: l.style, renommer, cotes: l.cotes, auteur: l.auteur, lecture,
-          estompe: Boolean(nets && !(nets.has(l.source_id) && nets.has(l.cible_id))) },
-        className: nets && !(nets.has(l.source_id) && nets.has(l.cible_id)) ? "estompe" : undefined,
-        ariaLabel: `Relation « ${EFFETS[l.style]?.nom ?? l.style} » : ${lecture.detail}${l.libelle ? " — " + l.libelle : ""}`,
-        markerEnd: { type: MarkerType.ArrowClosed, color: couleurRelation(l.style, lecture.etat), width: 16, height: 16 },
+        data: { libelle: l.libelle, style: l.style, renommer, cotes: l.cotes, auteur: l.auteur, lecture, estompe, aiguillage },
+        className: estompe ? "estompe" : undefined, deletable: !aiguillage,
+        ariaLabel: aiguillage?.aide ?? `Relation « ${EFFETS[l.style]?.nom ?? l.style} » : ${lecture?.detail}${l.libelle ? " — " + l.libelle : ""}`,
+        markerEnd: { type: MarkerType.ArrowClosed, color: couleur, width: 16, height: 16 },
       };
     });
-  }, [etat?.liens, etat?.objets, renommer, nets]);
+  }, [etat?.liens, etat?.objets, renommer, b, ciblesOui, nets]);
 
   /* ---------------------------------------------------------------- sélection, relations ------------------- */
   // mémoïsé (exigé par React Flow) et sans nouvelle valeur si la sélection n'a pas changé : sinon boucle de rendu

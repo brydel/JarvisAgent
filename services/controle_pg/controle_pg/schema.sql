@@ -99,6 +99,7 @@ ALTER TABLE board_liens ADD COLUMN IF NOT EXISTS auteur TEXT NOT NULL DEFAULT 'h
 -- Mêmes colonnes et mêmes index que SQLite (lib/jarvis/missions.py : COLONNES_AJOUTS, INDEX_AJOUTS).
 ALTER TABLE board_objets ADD COLUMN IF NOT EXISTS travail_ref TEXT;                     -- référence d'une carte de travail
 ALTER TABLE board_liens ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 1;    -- conflits sur les relations
+ALTER TABLE board_liens ADD COLUMN IF NOT EXISTS regle TEXT NOT NULL DEFAULT '';       -- vide pour les liens sans condition
 ALTER TABLE evenements ADD COLUMN IF NOT EXISTS espace TEXT;                            -- filtre du flux par Board
 CREATE INDEX IF NOT EXISTS board_objets_espace ON board_objets (tenant_id, espace, supprime);
 CREATE INDEX IF NOT EXISTS board_objets_mission ON board_objets (tenant_id, mission_id);

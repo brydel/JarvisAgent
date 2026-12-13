@@ -5,6 +5,7 @@
 // (GET /api/v2/objets?ids=…) et fait passer toutes les lectures — ciblées ou complètes — par une seule file : une
 // réponse ancienne n'écrase donc jamais une plus récente.
 import type { DeltaBoard, EtatBoard, Evenement } from "../types";
+import { cartesAiguillage } from "../relations/aiguillage";
 import type { StoreBoard } from "./store";
 
 export interface Plan {
@@ -43,7 +44,7 @@ export function planifier(e: Evenement, store: StoreBoard, espace: string): Plan
     else if (d.supprime === true) plan.retirerLiens = [id];
     else if (!echo) plan.liens = [id];
     // le type d'une relation a un effet : le résumé calculé de ses deux cartes change avec elle
-    if (id && !echo && d.style !== "defaut" && d.style !== "utilise") {
+    if (id && !echo && (local?.regle || (d.style !== "defaut" && d.style !== "utilise"))) {
       for (const bout of [d.source_id, d.cible_id, local?.source_id, local?.cible_id]) {
         if (typeof bout === "string" && store.objetServeur(bout) && !plan.objets.includes(bout)) plan.objets.push(bout);
       }
@@ -58,6 +59,12 @@ export function planifier(e: Evenement, store: StoreBoard, espace: string): Plan
   }
   // l'avancement d'une mission change le résumé affiché sur ses cartes (sans changer leur version)
   if (e.mission_id) for (const id of store.objetsDeMission(e.mission_id)) if (!plan.objets.includes(id)) plan.objets.push(id);
+  const champs = chaines(d.champs);
+  const sourceModifiee = e.type === "board_maj" && (!champs.length || champs.some(c => ["priorite", "meta", "contenu"].includes(c)));
+  if (plan.objets.length && (sourceModifiee || e.mission_id || e.type === "board_supprime")) {
+    const groupe = cartesAiguillage(store.lire().liens, plan.objets);
+    plan.objets = [...new Set([...plan.objets, ...groupe])].filter(id => !plan.retirerObjets.includes(id));
+  }
   return plan;
 }
 
@@ -142,6 +149,7 @@ export class Synchroniseur {
   /** Relecture ciblée immédiate (après une création, une décision…) ; résolue quand le store est à jour. */
   lireMaintenant(objets: string[], liens: string[] = []): Promise<void> {
     for (const id of objets) this.objets.add(id);
+    if (objets.length) for (const id of cartesAiguillage(this.store.lire().liens, objets)) this.objets.add(id);
     for (const id of liens) this.liens.add(id);
     return this.vider();
   }
@@ -152,6 +160,7 @@ export class Synchroniseur {
       this.objets.clear();
       this.liens.clear();
       const lot = this.o.lot ?? 100;
+      const prevus = new Set(objets);
       let change = false;
       for (let i = 0; i < Math.max(objets.length, liens.length); i += lot) {
         const demande = { objets: objets.slice(i, i + lot), liens: liens.slice(i, i + lot) };
@@ -159,7 +168,16 @@ export class Synchroniseur {
         const jalon = this.store.jalon();
         try {
           this.compteurs.cibles += 1;
-          change = this.store.appliquerDelta(await this.source.lire(demande), demande, jalon) || change;
+          const delta = await this.source.lire(demande);
+          // La lecture d’une branche renvoie aussi sa sœur. Son événement tardif sera vu comme un
+          // écho de la version déjà lue. Actualiser sa destination si elle manque à cette lecture.
+          for (const l of delta.liens) {
+            const avant = this.store.lienServeur(l.id);
+            if ((l.regle ?? "") === (avant?.regle ?? "")) continue;
+            const manquants = [l.source_id, l.cible_id].filter(id => !prevus.has(id));
+            if (manquants.length) this.demander(manquants);
+          }
+          change = this.store.appliquerDelta(delta, demande, jalon) || change;
         } catch {
           void this.recharger();  // lecture ciblée impossible : le chargement complet dira ce qui ne va pas
           return;

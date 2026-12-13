@@ -33,7 +33,7 @@ async function monter(objets: ObjetBoard[] = []) {
   function Services() {
     const absent = () => { throw new Error("Interaction avec le canevas inattendue"); };
     b = useServices({ source, store, file, sync, creerObjet, toast: () => {}, historique: registre.historique,
-      rf: {} as Entrees["rf"], ouvrirFiche: absent, ouvrirMission: absent, saisirLien: absent, choisirFichiers: absent,
+      rf: {} as Entrees["rf"], ouvrirAiguillage: absent, ouvrirFiche: absent, ouvrirMission: absent, saisirLien: absent, choisirFichiers: absent,
       collerPressePapiers: absent, viserSelection: absent });
     ingestion = useIngestion(source, file, () => b);
     return null;

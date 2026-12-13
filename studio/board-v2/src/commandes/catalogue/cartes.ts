@@ -1,13 +1,14 @@
 // Cartes intelligentes : chaque type de carte déclare ici ses actions contextuelles. Elles apparaissent dans la barre
 // flottante au-dessus de la sélection et dans le menu contextuel, et restent trouvables dans la palette.
 // Aucune de ces actions ne lance un agent ni un effet externe sans que le libellé le dise.
-import { BookOpen, FileCheck2, FileWarning, ImageDown, Link2, ListTodo, Minimize2, PanelRight, ScanSearch, Spline, ThumbsUp, Trash2 } from "lucide-react";
+import { GitFork, BookOpen, FileCheck2, FileWarning, ImageDown, Link2, ListTodo, Minimize2, PanelRight, ScanSearch, Spline, ThumbsUp, Trash2 } from "lucide-react";
 import { cartesProches, estLivrable } from "../../cartes/etat";
 import { COULEURS, type NomCouleur } from "../../etat/ui";
 import { TAILLES } from "../../nodes/contexte";
 import { dimensions } from "../../nodes/formats";
 import { TYPES_TABLEAU, boiteDe } from "../../outils/espace";
 import type { ObjetBoard, Priorite, StyleLien } from "../../types";
+import { sourceEligible, cibleEligible } from "../../relations/aiguillage";
 import { EFFETS, creeraitBoucle, phraseBlocage, phraseConcrete } from "../../relations/effets";
 import { RAISON_SELECTION, RAISON_UNE_CARTE, deType, enLecture, raisonLecture, raisonSelection, un, type ContexteBoard } from "../contexte";
 import type { Commande } from "../types";
@@ -84,13 +85,21 @@ const epaisseurs: Commande<ContexteBoard>[] = ([[2, "fin"], [6, "moyen"], [12, "
   },
 }));
 
+function peutBrancher(c: ContexteBoard) {
+  if (!c.lien) return false;
+  const source = c.b.objet(c.lien.source_id), cible = c.b.objet(c.lien.cible_id);
+  return (c.lien.style === "alimente" || c.lien.style === "defaut")
+    && !!source && sourceEligible(source) && !!cible && cibleEligible(cible);
+}
+
 const relations: Commande<ContexteBoard>[] = (Object.keys(NOMS_RELATION) as StyleLien[]).map((style) => ({
   id: `relation.type.${style}`, libelle: `Relation : ${NOMS_RELATION[style]}`, icone: Spline, categorie: "Carte", niveau: "ecriture", emplacements: ["menu"],
   motsCles: `lien flèche type effet ${style === "depend" ? "bloque bloquer dépendance prérequis" : style === "alimente" ? "livrable contexte joindre" : style === "inspire" ? "référence citation" : ""}`,
-  disponible: (c) => Boolean(c.lien) && !enLecture(c) && !(style === "depend" && c.lien!.style !== "depend" && boucle(c)),
-  concerne: (c) => Boolean(c.lien),
+  disponible: (c) => Boolean(c.lien) && !c.lien?.regle && !enLecture(c) && !(style === "depend" && c.lien!.style !== "depend" && boucle(c)),
+  concerne: (c) => Boolean(c.lien) && !c.lien?.regle,
   raison: (c) => {
     if (!c.lien) return RAISON_RELATION;
+    if (c.lien.regle) return "Modifie les deux branches depuis Connexions";
     const b = raisonLecture(c) ? null : style === "depend" ? boucle(c) : null;
     return raisonLecture(c) ?? (b ? `Fermerait une boucle (${b.map((id) => `« ${nomCarte(c, id)} »`).join(" → ")}) : plus aucune de ces cartes ne pourrait démarrer` : null);
   },
@@ -228,9 +237,20 @@ export const commandesCartes: Commande<ContexteBoard>[] = [
   ...priorites,
   ...couleurs,
   ...epaisseurs,
+  { id: "relation.connexions", libelle: "Connexions", icone: GitFork, categorie: "Carte", niveau: "lecture",
+    emplacements: ["menu"], motsCles: "condition automatisation règle si sinon branche relier contexte flux",
+    concerne: (c) => c.lien ? peutBrancher(c) : !!un(c) && sourceEligible(un(c)!),
+    disponible: (c) => !enLecture(c) && (!c.lien || peutBrancher(c)),
+    raison: (c) => raisonLecture(c) ?? "Cette relation doit conserver son effet. Choisis une relation simple ou Alimente.",
+    executer: (c) => {
+      const o = un(c);
+      c.b.ouvrirAiguillage(c.lien?.source_id ?? (o && sourceEligible(o) ? o.id : undefined), c.lien?.cible_id);
+    } },
   ...relations,
   { id: "relation.supprimer", libelle: "Supprimer la relation", icone: Trash2, categorie: "Carte", niveau: "ecriture", emplacements: ["menu"],
-    disponible: (c) => Boolean(c.lien) && !enLecture(c), raison: (c) => (c.lien ? raisonLecture(c) : RAISON_RELATION),
+    concerne: c => !!c.lien && !c.lien.regle,
+    disponible: (c) => Boolean(c.lien) && !c.lien?.regle && !enLecture(c),
+    raison: (c) => c.lien?.regle ? "Retire la règle depuis Connexions" : c.lien ? raisonLecture(c) : RAISON_RELATION,
     executer: (c) => c.b.supprimerLien(c.lien!.id) },
   { id: "export.png", libelle: (c) => (deType(c, "cadre") ? "Exporter ce cadre en PNG" : "Exporter la sélection en PNG"), icone: ImageDown,
     raccourci: "mod+shift+e", categorie: "Export", niveau: "lecture", emplacements: ["flottante", "menu"], motsCles: "image capture télécharger",

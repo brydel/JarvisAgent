@@ -1,11 +1,12 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Handle, NodeResizer, Position } from "@xyflow/react";
-import { ArrowUpToLine, BookOpen, ClipboardList, Copy, FileText, Minimize2, Maximize2, Palette, ScanSearch, Wrench, Image as IconeImage, Link2, Lock, LockOpen, MoreHorizontal, Music, PanelRight, Target, Trash2, Users, Video, Folder, FolderOutput } from "lucide-react";
+import { GitFork, ArrowUpToLine, BookOpen, ClipboardList, Copy, FileText, Minimize2, Maximize2, Palette, ScanSearch, Wrench, Image as IconeImage, Link2, Lock, LockOpen, MoreHorizontal, Music, PanelRight, Target, Trash2, Users, Video, Folder, FolderOutput } from "lucide-react";
 import type { ObjetBoard, Priorite } from "../types";
 import { CONTEXTUALISABLES, TAILLES, useActions } from "./contexte";
 import { Avatar } from "../components/Avatar";
 import { useCommandes } from "../commandes/react";
+import { sourceEligible } from "../relations/aiguillage";
 import { EtatsCarte, SousCarte } from "../cartes/Provenance";
 import { useNiveauDetail, vientDEtrePose } from "../board/detail";
 import { Vignette } from "./Vignette";
@@ -192,6 +193,7 @@ export function MenuCarte({ objet }: { objet: ObjetBoard }) {
             ))}
           </div>
           <button role="menuitem" onClick={faire(() => lancer("carte.fiche"))}><BookOpen size={16} /> Ouvrir la fiche</button>
+          {sourceEligible(objet) && <button role="menuitem" onClick={faire(() => lancer("relation.connexions"))}><GitFork size={16} /> Connexions</button>}
           <button role="menuitem" onClick={faire(() => lancer("carte.ouvrir"))}><PanelRight size={16} /> Détails</button>
           {CONTEXTUALISABLES.has(objet.type) && (() => {
             // même source que partout : le registre dit si la commande est possible, et sinon pourquoi

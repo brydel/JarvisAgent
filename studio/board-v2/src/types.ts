@@ -190,6 +190,14 @@ export interface ObjetBoard {
 }
 
 export type StyleLien = "defaut" | "inspire" | "alimente" | "utilise" | "depend";
+export type CritereAiguillage = "p1" | "p2" | "p3" | "termine";
+export type Aiguillage = {
+  source_id: string;
+  critere: CritereAiguillage | null;
+  oui_id: string | null;
+  non_id: string | null;
+  versions: Record<string, number>;
+};
 
 export interface LienBoard {
   id: string;
@@ -197,6 +205,8 @@ export interface LienBoard {
   cible_id: string;
   libelle: string;
   style: StyleLien;
+  /** Branche d’un aiguillage, par exemple « p1:oui ». Vide ou absente sur une relation ordinaire. */
+  regle?: string;
   /** « jarvis » : relation posée par le chef (retirable comme les autres) */
   auteur?: string;
   /** version serveur (détection de conflit) ; absente en démo et sur les anciennes réponses */
