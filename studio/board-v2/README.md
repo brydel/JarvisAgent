@@ -70,6 +70,20 @@ SQLite crée la table automatiquement. Sur PostgreSQL, appliquer le schéma avan
 
 Après compilation, `npx playwright test fiche-carte.spec.ts` vérifie la persistance, la gestion des conflits, les brouillons par carte et le passage d’un commentaire au brief sur téléphone.
 
+## Centre de commandement
+
+Ouvre **Missions** dans la barre de navigation, ou **Suivre la mission** depuis la fiche d’une mission ou de son livrable. La [démo](/v2/?demo=1&vue=missions) permet de parcourir la scène initiale et de simuler une équipe de trois rôles au maximum. Les exemples restent en mémoire pendant la session. Le journal de la section Fichiers conserve ses propres exemples.
+
+1. **Nouvelle mission** ouvre le brief. Sélectionne un à quatre rôles, dans la limite de `general.max_agents`. Recherche relève les faits, Conception compare deux solutions, Rédaction prépare une synthèse et Qualité identifie les incohérences. Chaque rôle choisi reçoit le même objectif et le même contexte, éventuellement enrichis par les extraits de cartes que tu sélectionnes. Vérifie le texte et le fournisseur avant l’envoi.
+2. **Équipe** détaille les tâches, leur fournisseur et les tentatives. L’orchestrateur crée une tâche d’analyse documentaire L1 par rôle. Les rôles travaillent indépendamment et sans outils. Chacun peut donc entraîner un appel facturé et des essais complémentaires. La disponibilité des exécutants détermine le démarrage et le degré de parallélisme.
+3. **Examiner** permet de vérifier une demande d’autorisation avant de l’approuver ou de la refuser. L’auteur de la demande ne peut pas la traiter lui-même. Le bouton d’arrêt demande confirmation et conserve les résultats reçus. Un appel déjà engagé chez le fournisseur peut continuer à être facturé.
+4. **Livrables** permet de lire le résultat d’une tâche. Une carte reliée au Board accompagne chaque résultat accepté de l’équipe. Ouvre une relecture puis valide le texte ou demande des corrections avec un avis. Le verdict concerne la version lue. Il ne déclenche aucune autre analyse. Si le texte a changé, relis la carte depuis le Board.
+5. **Activité** affiche les événements de la mission. Sélectionne une ligne pour ouvrir sa preuve et retrouver le lien direct dans la barre d’adresse.
+
+La vue réutilise le flux du projet et les lectures ciblées du Board. Elle demande l’inspection d’une mission présente dans ce projet uniquement. Le serveur authentifie la session et limite les données à l’organisation. Un projet reste une subdivision du Board et ne remplace pas les droits de l’organisation.
+
+Le champ facultatif `equipe` de `POST /api/v2/missions` accepte les clés `recherche`, `conception`, `redaction` et `qualite`. Sans ce champ, le parcours du canevas reste inchangé. Si une réponse est perdue, réessaie dans le même dialogue sans changer le brief pour retrouver la mission créée. Les tests `npx playwright test commandement.spec.ts journal-memoire.spec.ts` vérifient le parcours avec un exécutant factice, sans contacter de fournisseur externe.
+
 ## Autres vues
 
 - Ouvrir : `jarvis mission studio` (affiche le lien V2), ou `/v2/?demo=1` pour les données fictives signalées « DÉMO ».

@@ -103,6 +103,7 @@ export interface MetaObjet {
   /** carte posée depuis la bibliothèque de références */
   reference_id?: string;
   livrable_de?: string;
+  tache_livrable?: string;
   source?: string;
   compact?: boolean;
   [cle: string]: unknown;
@@ -181,7 +182,7 @@ export interface ObjetBoard {
   commentaires?: number;
   /** qui a posé l'objet : « studio » (toi), « chef », « telegram »… tel qu'enregistré par le serveur */
   auteur?: string;
-  artefacts?: { id: string; fournisseur: string; factice: number; revue: string; contenu: string }[];
+  artefacts?: { id: string; tache_id?: string; fournisseur: string; factice: number; revue: string; contenu: string }[];
   /** effets calculés des relations (absent : aucune relation à effet ne touche la carte) */
   relations?: RelationsCarte;
   /** dernière demande de relecture (absent : jamais demandée) */

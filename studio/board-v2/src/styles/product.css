@@ -173,7 +173,7 @@
 .p-verification .p-warning { color:var(--text-warning); }
 .p-verification .p-button { margin-top:16px; width:100%; }
 .p-verification details { margin-top:12px; }
-.p-verification summary, .p-mission-inspector summary { cursor:pointer; font-size:14px; line-height:20px; }
+.p-verification summary { cursor:pointer; font-size:14px; line-height:20px; }
 .product-app pre, .p-review-dialog pre { white-space:pre-wrap; overflow-wrap:anywhere; font:400 12px/20px var(--font-mono); background:var(--bg-canvas); border:1px solid var(--border-subtle); margin:8px 0 0; padding:12px; border-radius:var(--radius-xs); max-height:400px; overflow:auto; }
 .p-version-list { border-top:1px solid var(--border-subtle); margin-top:24px; padding-top:24px; }
 .p-version-list h3 { font-size:14px; line-height:20px; font-weight:500; margin-bottom:8px; }
@@ -185,26 +185,6 @@
 .p-editor .p-editor-proof { display:flex; flex-wrap:wrap; gap:0 8px; margin-top:24px; font:400 12px/16px var(--font-mono); color:var(--text-muted); }
 .p-editor-proof span { overflow-wrap:anywhere; min-width:0; }
 
-/* missions : la liste à gauche, le détail à droite */
-.p-mission-layout.sans-detail { grid-template-columns:minmax(0,1fr); }
-.p-mission-layout { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(320px,1fr); gap:32px; align-items:start; }
-.p-mission-list { display:grid; border-top:1px solid var(--border-card); min-width:0; }
-.p-mission-row { display:flex; align-items:center; gap:24px; min-height:72px; padding:12px 8px; border:0; border-bottom:1px solid var(--border-subtle); background:none; color:var(--text-primary); text-align:left; transition:background var(--dur-hover) var(--ease-standard); }
-.p-mission-row:hover:not(:disabled) { background:var(--hover-veil); }
-.p-mission-row.selected { background:var(--surface-hover); box-shadow:inset 2px 0 0 var(--text-primary); }
-.p-mission-summary { flex:1; min-width:0; display:grid; gap:4px; }
-.p-mission-summary strong { font-size:14px; line-height:20px; font-weight:500; overflow-wrap:anywhere; }
-.p-mission-summary small { display:flex; flex-wrap:wrap; gap:0 8px; font:400 12px/16px var(--font-mono); color:var(--text-muted); }
-.p-mission-inspector { padding:24px; border-radius:var(--radius-card); background:var(--surface-card); border:1px solid var(--border-card); box-shadow:var(--shadow-card); min-width:0; }
-.p-mission-inspector h2 { font-size:16px; line-height:24px; font-weight:500; }
-.p-mission-inspector h3 { font:400 20px/28px var(--font-sans); margin-top:16px; }
-.p-mission-inspector>p { color:var(--text-secondary); font-size:14px; line-height:20px; margin-top:8px; }
-.p-mission-inspector>.credit { margin-top:8px; flex-wrap:wrap; }
-.p-mission-inspector [role=alert] { color:var(--text-danger-soft); }
-.p-task { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 16px; align-items:baseline; border-top:1px solid var(--border-subtle); margin-top:16px; padding-top:12px; }
-.p-task p { font-size:14px; line-height:20px; color:var(--text-primary); }
-.p-task small { grid-column:1 / -1; font:400 12px/16px var(--font-mono); color:var(--text-muted); }
-.p-mission-inspector details { margin-top:16px; }
 
 /* fichiers : une ligne par ressource, la vignette seulement quand elle existe */
 .p-library { display:grid; border-top:1px solid var(--border-card); }
@@ -284,7 +264,6 @@
   .p-hero { grid-template-columns:minmax(0,1fr); gap:40px; padding-top:40px; }
   .p-hero h1 { font-size:44px; max-width:16em; }
   .p-workspace-row { grid-template-columns:minmax(0,1fr); }
-  .p-mission-layout { grid-template-columns:minmax(0,1fr); }
   .p-agent-card { grid-template-columns:40px minmax(0,1fr) auto; }
   .p-agent-card .p-agent-team, .p-agent-niveau { display:none; }
   .p-panel { grid-template-columns:minmax(0,1fr); gap:16px; padding:24px 0; }
@@ -314,9 +293,6 @@
   .p-agent-meta { grid-column:2; display:flex; flex-wrap:wrap; gap:4px 12px; }
   .p-agent-card .p-agent-team { display:none; }
   .p-agent-niveau { display:inline; }
-  .p-mission-row { gap:12px; flex-wrap:wrap; }
-  .p-mission-summary { flex-basis:100%; }
-  .p-mission-inspector { padding:16px; }
   .p-resource { grid-template-columns:minmax(0,1fr) 72px; gap:4px 16px; height:auto; min-height:72px; }
   .p-resource small { grid-column:1; grid-row:2; flex-wrap:wrap; }
   .p-resource-preview { grid-row:1 / span 2; grid-column:2; }

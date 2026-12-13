@@ -5,6 +5,7 @@
 import { calculerRelations, creeraitBoucle, phraseBlocage } from "./relations/effets";
 import type { Approbation, Asset, DeltaBoard, EspaceBoard, EtatBoard, Evenement, LienBoard, ObjetBoard, ReglagesBoard, Relecture, StyleLien } from "./types";
 import { approbationDemo, fixtureDemo, inspectionDemo } from "./demo/fixture";
+import { creerEquipeDemo, profilsValides } from "./demo/equipe";
 import type { DemandeMission } from "./components/DialogueMission";
 
 const ENTETE = { "Content-Type": "application/json", "X-Jarvis-Studio": "1" } as const;
@@ -59,6 +60,13 @@ export interface Apercu {
   favicon: Asset | null;
 }
 
+export interface OptionsRelecture {
+  verdict?: "pret" | "corrections";
+  avis?: string;
+  version?: number;
+  relecture_id?: string;
+}
+
 export interface Source {
   demo: boolean;
   /** Board courant : un par projet */
@@ -90,10 +98,11 @@ export interface Source {
   commentaires(objetId: string): Promise<{ id: string; auteur: string; texte: string; cree: number }[]>;
   commenter(objetId: string, texte: string): Promise<void>;
   lancerMission(demande: DemandeMission, x: number, y: number): Promise<string>;
+  annulerMission(id: string): Promise<void>;
   contextualiser(objetId: string): Promise<void>;
   deciderProposition(objetId: string, index: number, decision: "lancer" | "ecarter"): Promise<{ carte_id?: string }>;
   /** « Faire relire » : demande suivie côté serveur (file lisible par le chef). Aucun agent n'est lancé. */
-  relecture(objetId: string, action: "demander" | "annuler" | "rendre", options?: { verdict?: "pret" | "corrections"; avis?: string }): Promise<Relecture>;
+  relecture(objetId: string, action: "demander" | "annuler" | "rendre", options?: OptionsRelecture): Promise<Relecture>;
 }
 
 export interface Inspection {
@@ -106,10 +115,12 @@ export interface Inspection {
   taches: {
     id: string; type: string; niveau: string; statut: string; essais: number; essais_max: number;
     fournisseur_choisi: string | null; raison: string; libelle?: string;
+    fournisseur?: string;
+    travail?: { role_documentaire?: string; document?: string };
     tentatives: { id: string; executant_nom: string | null; fournisseur: string; issue: string | null; debut: number; fin: number | null }[];
     approbations: { id: string; statut: string; demandeur: string; decide_par: string | null; cree: number }[];
   }[];
-  artefacts: { id: string; fournisseur: string; factice: number; revue: string; contenu: string }[];
+  artefacts: NonNullable<ObjetBoard["artefacts"]>;
   chronologie: { seq: number; type: string; ts: number; tache_id: string | null; donnees: Record<string, unknown> }[];
   description?: string;
   tags?: string[];
@@ -199,10 +210,13 @@ export class SourceReelle implements Source {
     const r = await poster<{ objet_id: string }>("/api/v2/missions", { ...demande, x, y, espace: this.espace });
     return r.objet_id;
   }
+  async annulerMission(id: string) {
+    await poster("/api/missions/" + encodeURIComponent(id) + "/annuler", { espace: this.espace });
+  }
   async contextualiser(objetId: string) {
     await poster(`/api/v2/objets/${objetId}/contextualiser`, {});
   }
-  relecture(objetId: string, action: "demander" | "annuler" | "rendre", options: { verdict?: "pret" | "corrections"; avis?: string } = {}) {
+  relecture(objetId: string, action: "demander" | "annuler" | "rendre", options: OptionsRelecture = {}) {
     return poster<Relecture>(`/api/v2/objets/${objetId}/relecture`, { action, ...options });
   }
   deciderProposition(objetId: string, index: number, decision: "lancer" | "ecarter") {
@@ -217,9 +231,19 @@ export class SourceDemo implements Source {
   demo = true;
   espace: string;
   private versionsDemo = new Map<string, VersionCarte[]>();
+  private inspectionsDemo = new Map<string, Inspection>();
+  private operationsEquipe = new Map<string, { demande: string; carte: string }>();
+  private sequence = 0;
   constructor(etat: EtatBoard = fixtureDemo(), espace = "Refonte de l'accueil") {
     this.etat = structuredClone(etat);
     this.espace = espace;
+    const mission = this.etat.objets.find(o => o.type === "mission" && o.mission_id === approbationDemo.mission_id);
+    if (mission) {
+      const detail = inspectionDemo();
+      this.inspectionsDemo.set(detail.id, detail);
+      this.sequence = Math.max(...detail.chronologie.map(e => e.seq));
+      mission.artefacts = detail.artefacts;
+    }
     const note = this.etat.objets.find(o => o.id === "BO-demo-note" && o.type === "note" && o.version === 1);
     if (note) {
       note.version = 3;
@@ -269,8 +293,11 @@ export class SourceDemo implements Source {
       absents: { objets: [...ids].filter((id) => !objets.some((o) => o.id === id)), liens: [...idsLiens].filter((id) => !liens.some((l) => l.id === id)) },
     });
   }
-  async historique() {
-    return [];
+  async historique(dernier = 200): Promise<Evenement[]> {
+    if (dernier <= 0) return [];
+    const evenements = [...this.inspectionsDemo.values()].flatMap(m =>
+      m.chronologie.map(e => ({ ...e, mission_id: m.id })));
+    return structuredClone(evenements.sort((a, b) => a.seq - b.seq).slice(-dernier));
   }
   async creer(o: NouvelObjet) {
     const id = this.id("BO");
@@ -404,19 +431,80 @@ export class SourceDemo implements Source {
     const hote = (() => { try { return new URL(url).hostname; } catch { return url; } })();
     return { url, hote, titre: hote, description: "Aperçu indisponible en mode démo (aucune requête réseau).", site: "", image: null, favicon: null };
   }
-  private decisionDemo?: boolean;
-  async inspection(missionId: string) {
-    return inspectionDemo(missionId, this.decisionDemo);
+  private journaliser(m: Inspection, type: string, tache_id: string | null, donnees: Record<string, unknown>) {
+    m.chronologie.push({ seq: ++this.sequence, type, tache_id, ts: Date.now() / 1000, donnees: { ...donnees, factice: true } });
+  }
+  async inspection(missionId: string, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    const detail = this.inspectionsDemo.get(missionId);
+    if (detail) return structuredClone(detail);
+    // Les preuves du journal global restent consultables depuis un autre projet de démonstration.
+    if (missionId === approbationDemo.mission_id) return inspectionDemo();
+    throw new ErreurApi("Mission introuvable dans cette démonstration.", 404);
+  }
+  private actualiserMission(m: Inspection) {
+    const attente = m.taches.flatMap(t => t.approbations).filter(a => a.statut === "en_attente").length;
+    for (const o of this.etat.objets) {
+      if (o.mission?.id !== m.id) continue;
+      o.mission.statut = m.statut;
+      o.mission.approbations_en_attente = attente;
+      for (const t of o.mission.taches) {
+        const etape = m.taches.find(e => e.id === t.id);
+        if (!etape) continue;
+        t.statut = etape.statut;
+        t.raison = etape.raison;
+        for (const agent of o.mission.agents.filter(a => a.tache_id === t.id)) {
+          agent.statut_tache = t.statut;
+          if (m.statut === "CANCELLED" && agent.fin === null) {
+            agent.fin = Date.now() / 1000;
+            agent.issue = t.statut === "SUCCEEDED" ? "reussi" : "annule";
+          }
+        }
+      }
+    }
+  }
+  async annulerMission(id: string) {
+    const m = this.inspectionsDemo.get(id);
+    if (!m || !this.etat.objets.some(o => o.type === "mission" && o.mission_id === id)) {
+      throw new ErreurApi("Mission introuvable dans ce projet.", 404);
+    }
+    if (m.statut !== "OPEN") return;
+    for (const t of m.taches) {
+      if (["SUCCEEDED", "FAILED", "EXPIRED", "CANCELLED"].includes(t.statut)) continue;
+      const de = t.statut;
+      t.statut = "CANCELLED";
+      t.raison = "Mission annulée en démonstration.";
+      for (const tentative of t.tentatives) {
+        if (tentative.fin !== null) continue;
+        tentative.fin = Date.now() / 1000;
+        tentative.issue = "annule";
+      }
+      for (const a of t.approbations) if (a.statut === "en_attente") a.statut = "caduque";
+      this.journaliser(m, "tache_etat", t.id, { de, vers: t.statut, raison: t.raison });
+    }
+    m.statut = "CANCELLED";
+    this.journaliser(m, "mission_etat", null, { vers: m.statut });
+    this.actualiserMission(m);
   }
   async approbations() {
-    return this.decisionDemo === undefined && this.etat.objets.some(o => o.mission_id === approbationDemo.mission_id)
-      ? [approbationDemo] : [];
+    const m = this.inspectionsDemo.get(approbationDemo.mission_id);
+    const attente = m?.taches.some(t => t.approbations.some(a => a.id === approbationDemo.id && a.statut === "en_attente"));
+    return attente && this.etat.objets.some(o => o.mission_id === approbationDemo.mission_id) ? [{ ...approbationDemo }] : [];
   }
   async decider(id: string, accord: boolean) {
-    if (id !== approbationDemo.id || this.decisionDemo !== undefined) return;
-    this.decisionDemo = accord;
-    this.etat.objets = this.etat.objets.map(o => o.mission?.id === approbationDemo.mission_id
-      ? { ...o, mission: { ...o.mission, approbations_en_attente: 0 } } : o);
+    const m = this.inspectionsDemo.get(approbationDemo.mission_id);
+    const t = m?.taches.find(t => t.id === approbationDemo.tache_id);
+    const a = t?.approbations.find(a => a.id === id);
+    if (!m || !t || !a) throw new ErreurApi("Demande introuvable.", 404);
+    if (a.statut !== "en_attente") throw new ErreurApi("Cette demande est déjà close.", 409);
+    a.statut = accord ? "accordee" : "refusee";
+    a.decide_par = "Vous (démo)";
+    this.journaliser(m, "approbation", t.id, { approbation_id: id, decision: a.statut, par: a.decide_par });
+    const de = t.statut;
+    t.statut = accord ? "QUEUED" : "CANCELLED";
+    t.raison = accord ? "Autorisation accordée en démonstration." : "Autorisation refusée en démonstration.";
+    this.journaliser(m, "tache_etat", t.id, { de, vers: t.statut, raison: t.raison });
+    this.actualiserMission(m);
   }
   async commentaires(objetId: string) {
     return structuredClone(this.commentairesDemo.get(objetId) ?? []);
@@ -429,21 +517,35 @@ export class SourceDemo implements Source {
     this.commentairesDemo.set(objetId, suite);
     o.commentaires = suite.length;
   }
-  async relecture(objetId: string, action: "demander" | "annuler" | "rendre", options: { verdict?: "pret" | "corrections"; avis?: string } = {}) {
+  async relecture(objetId: string, action: "demander" | "annuler" | "rendre", options: OptionsRelecture = {}) {
+    const carte = this.etat.objets.find(o => o.id === objetId);
+    if (!carte) throw new ErreurApi("Carte introuvable.", 404);
+    if (!carte.meta.livrable_de && !carte.artefacts?.length) throw new ErreurApi("Cette carte ne porte aucun livrable.", 400);
     const maintenant = Date.now() / 1000;
     const ouverte = this.relecturesDemo.get(objetId);
-    if (action === "demander") {
-      if (ouverte?.statut === "demandee") return ouverte;
-      const r: Relecture = { id: this.id("RL"), objet_id: objetId, espace: this.espace, statut: "demandee", demande_par: "vous (démo)", note: "",
-        verdict: "", avis: "", rendu_par: "", cree: maintenant, maj: maintenant };
-      this.relecturesDemo.set(objetId, r);
-      return r;
+    if (options.version !== undefined && options.version !== carte.version) throw new ErreurApi("Le livrable a changé.", 409);
+    if (options.relecture_id !== undefined && (options.relecture_id !== ouverte?.id || ouverte.statut !== "demandee")) {
+      throw new ErreurApi("Cette relecture a changé.", 409);
     }
-    if (ouverte?.statut !== "demandee") throw new ErreurApi("aucune demande de relecture ouverte", 404);
-    const r: Relecture = { ...ouverte, statut: action === "annuler" ? "annulee" : "rendue", verdict: action === "rendre" ? options.verdict ?? "pret" : "",
-      avis: options.avis ?? "", rendu_par: "vous (démo)", maj: maintenant };
+    let r: Relecture;
+    if (action === "demander") {
+      if (ouverte?.statut === "demandee") return { ...ouverte };
+      r = { id: this.id("RL"), objet_id: objetId, espace: this.espace, statut: "demandee", demande_par: "vous (démo)", note: "",
+        verdict: "", avis: "", rendu_par: "", cree: maintenant, maj: maintenant };
+    } else {
+      if (ouverte?.statut !== "demandee") throw new ErreurApi("aucune demande de relecture ouverte", 404);
+      if (action === "rendre" && options.verdict !== "pret" && options.verdict !== "corrections") {
+        throw new ErreurApi("Choisissez un verdict de relecture.", 400);
+      }
+      r = { ...ouverte, statut: action === "annuler" ? "annulee" : "rendue", verdict: action === "rendre" ? options.verdict! : "",
+        avis: action === "rendre" ? options.avis?.trim() ?? "" : "", rendu_par: "vous (démo)", maj: maintenant };
+    }
     this.relecturesDemo.set(objetId, r);
-    return r;
+    const mission = this.inspectionsDemo.get(carte.meta.livrable_de || carte.mission_id || "");
+    const tache = carte.meta.tache_livrable ?? (carte.artefacts?.length === 1 ? carte.artefacts[0]?.tache_id : null);
+    if (mission) this.journaliser(mission, "board_relecture", tache ?? null,
+      { objet_id: objetId, relecture_id: r.id, statut: r.statut, verdict: r.verdict, espace: this.espace });
+    return { ...r };
   }
   async contextualiser(objetId: string) {
     // même refus que le serveur : une carte bloquée par une dépendance ne se lance pas
@@ -460,9 +562,40 @@ export class SourceDemo implements Source {
   }
   async lancerMission(demande: DemandeMission, x: number, y: number) {
     const sources = demande.sources ?? [];
+    const signature = demande.equipe !== undefined && demande.operation_id ? JSON.stringify([demande, x, y]) : "";
+    const precedente = signature && this.operationsEquipe.get(demande.operation_id);
+    if (precedente) {
+      if (precedente.demande !== signature) throw new ErreurApi("Cette opération correspond à une autre mission.", 409);
+      return precedente.carte;
+    }
     const objets = new Map(this.etat.objets.map(o => [o.id, o]));
     if (sources.some(s => objets.get(s.id)?.version !== s.version)) {
       throw new ErreurApi("Une source a changé. Rouvre la sélection pour la relire.", 409);
+    }
+    if (demande.equipe !== undefined) {
+      if (!profilsValides(demande.equipe)) throw new ErreurApi("Choisissez un à trois rôles documentaires distincts.", 400);
+      if (!demande.objectif.trim() || Array.from(demande.objectif).length > 500 || Array.from(demande.contexte).length > 20_000) {
+        throw new ErreurApi("L’objectif ou le contexte de la mission est invalide.", 400);
+      }
+      if (sources.length > 12 || new Set(sources.map(s => s.id)).size !== sources.length) {
+        throw new ErreurApi("Sélectionnez au maximum 12 cartes sources distinctes.", 400);
+      }
+      const { carte, detail, livrables, liens } = creerEquipeDemo(demande, demande.equipe, this.espace,
+        this.etat.objets, x, y, p => this.id(p));
+      this.etat.objets.push(carte, ...livrables);
+      this.etat.liens.push(...liens);
+      this.inspectionsDemo.set(detail.id, detail);
+      if (signature) this.operationsEquipe.set(demande.operation_id, { demande: signature, carte: carte.id });
+      this.journaliser(detail, "mission_creee", null, { objet_id: carte.id });
+      for (const [i, t] of detail.taches.entries()) {
+        this.journaliser(detail, "tache_creee", t.id, { role_documentaire: t.travail?.role_documentaire });
+        this.journaliser(detail, "tache_etat", t.id, { vers: "RUNNING", tentative_id: t.tentatives[0]!.id });
+        this.journaliser(detail, "artefact", t.id, { artefact_id: detail.artefacts[i]!.id });
+        this.journaliser(detail, "tache_etat", t.id, { de: "RUNNING", vers: t.statut });
+        this.journaliser(detail, "board_objet", t.id, { livrable: true, objet_id: livrables[i]!.id, espace: this.espace });
+      }
+      this.journaliser(detail, "mission_etat", null, { vers: detail.statut });
+      return carte.id;
     }
     const id = await this.creer({ type: "note", contenu: [demande.objectif, demande.contexte].filter(Boolean).join("\n\n"),
       x, y, largeur: 452, hauteur: 362, priorite: demande.priorite,
