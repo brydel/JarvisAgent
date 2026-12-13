@@ -75,6 +75,7 @@ test.describe("board réel", () => {
     }, donnees);
     const carte = noeud(page, "capture-ecran");
     await expect(carte).toBeVisible();
+    await carte.hover();
     await expect(carte.getByText("64 × 36")).toBeVisible();
     await expect.poll(() => carte.locator("img:not(.avatar img)").evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(64);
     await page.reload();

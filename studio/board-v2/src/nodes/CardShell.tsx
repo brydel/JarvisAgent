@@ -8,6 +8,7 @@ import { Avatar } from "../components/Avatar";
 import { useCommandes } from "../commandes/react";
 import { EtatsCarte, SousCarte } from "../cartes/Provenance";
 import { useNiveauDetail, vientDEtrePose } from "../board/detail";
+import { Vignette } from "./Vignette";
 
 interface Props {
   objet: ObjetBoard;
@@ -19,6 +20,7 @@ interface Props {
   ratio?: boolean;
   /** nombre de relations entrantes (pied « provenance ») */
   sources?: number;
+  nombreEnfants?: number;
 }
 
 const COTES = [Position.Top, Position.Right, Position.Bottom, Position.Left];
@@ -27,7 +29,7 @@ const ICONES: Record<string, typeof FileText> = { image: IconeImage, capture: Ic
 
 const COULEURS = ["", "indigo", "violet", "rose", "orange", "jaune", "vert", "cyan", "gris"];
 
-export const CardShell = memo(function CardShell({ objet, selected, classe, children, entete = true, ratio, sources = 0 }: Props) {
+export const CardShell = memo(function CardShell({ objet, selected, classe, children, entete = true, ratio, sources = 0, nombreEnfants }: Props) {
   const t = TAILLES[objet.type] ?? TAILLES.note!;
   const verrou = Boolean(objet.verrouille);
   // niveau de détail selon le zoom : la carte ne se re-rend qu'au franchissement d'un seuil, pas à chaque image.
@@ -49,13 +51,12 @@ export const CardShell = memo(function CardShell({ objet, selected, classe, chil
       <>
         <NodeResizer isVisible={selected && !verrou} minWidth={120} minHeight={56} maxWidth={2400} maxHeight={2400} />
         {COTES.map((p) => <Handle key={p} id={p} type="source" position={p} />)}
-        <article className={`carte carte-compacte ${classe}${accent}${verrou ? " verrouillee" : ""}`}
-          aria-label={`${objet.meta.titre || objet.type} (vignette)`}>
-          <Icone size={20} aria-hidden />
-          <span className="titre-compact">{objet.meta.titre || objet.mission?.objectif || objet.asset?.nom || objet.contenu.slice(0, 60) || objet.type}</span>
-          {objet.priorite && <span className={`badge-p ${objet.priorite}`}>{objet.priorite}</span>}
+        <Vignette objet={objet} icone={Icone} nombreEnfants={nombreEnfants}
+          classe={`${classe}${accent}${verrou ? " verrouillee" : ""}${objet.relations?.bloquee ? " bloquee-par-dependance" : ""}`}>
           <MenuCarte objet={objet} />
-        </article>
+        </Vignette>
+        <EtatsCarte objet={objet} />
+        <SousCarte objet={objet} sources={sources} />
       </>
     );
   }
@@ -202,7 +203,9 @@ export function MenuCarte({ objet }: { objet: ObjetBoard }) {
           })()}
           <button role="menuitem" onClick={faire(() => lancer("edition.dupliquer"))}><Copy size={16} /> Dupliquer</button>
           <button role="menuitem" onClick={faire(() => lancer("edition.devant"))}><ArrowUpToLine size={16} /> Amener devant</button>
-          <button role="menuitem" onClick={faire(() => lancer("carte.compacte"))}>
+          <button role="menuitem" disabled={!!objet.verrouille} title={objet.verrouille ? "Déverrouille la carte pour changer son format" : undefined}
+            style={objet.verrouille ? { opacity: .5, cursor: "not-allowed" } : undefined}
+            onClick={faire(() => lancer("carte.compacte"))}>
             {objet.meta.compact ? <><Maximize2 size={16} /> Taille normale</> : <><Minimize2 size={16} /> Vignette compacte</>}
           </button>
           <div className="menu-couleurs" role="group" aria-label="Couleur de la carte">

@@ -1,3 +1,4 @@
+import { dimensions } from "../../nodes/formats";
 // Édition : annuler / rétablir, presse-papiers, dupliquer, supprimer, verrouiller, ordre, grouper, encadrer.
 import { ArrowDownToLine, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus, FolderInput, Frame, Lock, LockOpen, Redo2, Scissors, SquareDashedMousePointer, Trash2, Undo2 } from "lucide-react";
 import { boiteDe } from "../../outils/espace";
@@ -68,7 +69,7 @@ export const commandesEdition: Commande<ContexteBoard>[] = [
     raison: (c) => raisonLecture(c) ?? (c.selection.length < 2 ? "Sélectionne au moins deux cartes à ranger ensemble" : "Un dossier ne se range pas dans un autre dossier : retire-le de la sélection"),
     executer: (c) => c.b.grouper("Groupe", async () => {
       const zone = englobante(c.selection.map(boiteDe))!;
-      const dossier = await c.b.creer({ type: "dossier", x: zone.x, y: zone.y - 200, largeur: 378, hauteur: 152, meta: { titre: "Groupe" } }, "Groupe");
+      const dossier = await c.b.creer({ type: "dossier", x: zone.x, y: zone.y - 200, ...dimensions("dossier"), meta: { titre: "Groupe" } }, "Groupe");
       await c.b.modifier(c.selection.map((o) => ({ id: o.id, champs: { parent_id: dossier } })), "Groupe");
       c.b.toast(`${pluriel(c.selection.length, "carte")} rangée${c.selection.length > 1 ? "s" : ""} dans un dossier`);
     }) },

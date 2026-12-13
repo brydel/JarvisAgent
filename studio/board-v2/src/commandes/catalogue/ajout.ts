@@ -1,6 +1,7 @@
+import { dimensions } from "../../nodes/formats";
 // Ajouter au Board : note, lien, fichiers, dossier, presse-papiers, mission. Mêmes actions que la barre d'ajout.
 import { ClipboardPaste, File, Folder, Image as IconeImage, Link2, Mic, NotebookPen, Orbit, Target, Upload, Video } from "lucide-react";
-import { MAX_SOURCES } from "../../board/brief";
+import { MAX_SOURCES, placerCarte } from "../../board/brief";
 import { enLecture, raisonLecture, type ContexteBoard } from "../contexte";
 import type { Commande, Icone } from "../types";
 
@@ -12,13 +13,19 @@ const FICHIERS: [string, string, Icone, string][] = [
   ["document", "Ajouter un document PDF", File, "application/pdf"],
 ];
 
+function emplacement(c: ContexteBoard, type: "note" | "dossier") {
+  const taille = dimensions(type);
+  if (c.point) return { x: Math.round(c.point.x), y: Math.round(c.point.y), ...taille };
+  const point = placerCarte(c.b.objets(), { ...c.b.centreVue(taille), ...taille });
+  return { ...point, ...taille };
+}
+
 export const commandesAjout: Commande<ContexteBoard>[] = [
   { id: "ajouter.note", libelle: "Ajouter une note", icone: NotebookPen, raccourci: "shift+n", categorie: "Ajouter", niveau: "ecriture", emplacements: ["menu"],
     motsCles: "carte texte markdown",
     disponible: (c) => !enLecture(c) && !c.lien && c.selection.length === 0, raison: raisonLecture,
     executer: async (c) => {
-      const p = c.point ?? c.b.centreVue();
-      await c.b.creer({ type: "note", contenu: "Nouvelle note", x: Math.round(p.x), y: Math.round(p.y), largeur: 408, hauteur: 320, meta: { titre: "Note" }, analyser: false });
+      await c.b.creer({ type: "note", contenu: "Nouvelle note", ...emplacement(c, "note"), meta: { titre: "Note" }, analyser: false });
     } },
   { id: "ajouter.lien", libelle: "Ajouter un lien", icone: Link2, categorie: "Ajouter", niveau: "ecriture", motsCles: "url adresse site",
     disponible: (c) => !enLecture(c), raison: raisonLecture, executer: (c) => c.b.saisirLien() },
@@ -29,8 +36,7 @@ export const commandesAjout: Commande<ContexteBoard>[] = [
   { id: "ajouter.dossier", libelle: "Ajouter un dossier", icone: Folder, categorie: "Ajouter", niveau: "ecriture", motsCles: "ranger",
     disponible: (c) => !enLecture(c), raison: raisonLecture,
     executer: async (c) => {
-      const p = c.point ?? c.b.centreVue();
-      await c.b.creer({ type: "dossier", x: Math.round(p.x), y: Math.round(p.y), largeur: 378, hauteur: 152, meta: { titre: "Nouveau dossier" } });
+      await c.b.creer({ type: "dossier", ...emplacement(c, "dossier"), meta: { titre: "Nouveau dossier" } });
       c.b.toast("Dossier créé : glisse des cartes dessus pour les y ranger");
     } },
   { id: "ajouter.pressePapiers", libelle: "Coller le presse-papiers", icone: ClipboardPaste, categorie: "Ajouter", niveau: "ecriture",

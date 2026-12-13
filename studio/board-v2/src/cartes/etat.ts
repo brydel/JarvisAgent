@@ -7,6 +7,7 @@ import type { ObjetBoard } from "../types";
 export type SorteEtat = "bloquee" | "attente" | "perimee" | "pret";
 export interface EtatCarte {
   sorte: SorteEtat;
+  approbation?: boolean;
   /** libellé court affiché sur la carte */
   texte: string;
   /** d'où vient ce constat (info-bulle) */
@@ -24,7 +25,7 @@ export function etatsCarte(o: ObjetBoard): EtatCarte[] {
 
   // en attente de l'humain : une approbation, un plan à valider, des propositions sans réponse, une relecture demandée
   if (m && m.approbations_en_attente > 0) {
-    etats.push({ sorte: "attente", texte: "Attend ta décision", raison: `${m.approbations_en_attente} approbation${m.approbations_en_attente > 1 ? "s" : ""} en attente sur cette mission` });
+    etats.push({ sorte: "attente", texte: "Attend ta décision", approbation: true, raison: `${m.approbations_en_attente} approbation${m.approbations_en_attente > 1 ? "s" : ""} en attente sur cette mission` });
   } else if (o.type === "plan" && statutTravail === "en_attente") {
     etats.push({ sorte: "attente", texte: "Plan à valider", raison: "Le chef attend ta validation de ce plan" });
   } else if (o.meta.propositions?.some((p) => p.statut === "proposee")) {

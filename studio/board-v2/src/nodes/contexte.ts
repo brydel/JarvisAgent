@@ -1,3 +1,4 @@
+export { FORMATS } from "./formats";
 import { createContext, useContext } from "react";
 import type { ObjetBoard, Priorite } from "../types";
 
@@ -32,20 +33,20 @@ export function useActions(): ActionsBoard {
 }
 
 export const TAILLES: Record<string, { min: [number, number]; defaut: [number, number]; ratio?: boolean }> = {
-  image: { min: [220, 170], defaut: [491, 309] },
-  lien: { min: [300, 260], defaut: [434, 356] },
-  pdf: { min: [280, 260], defaut: [348, 318] },
-  document: { min: [280, 200], defaut: [348, 240] },
-  note: { min: [260, 200], defaut: [408, 391] },
-  texte: { min: [260, 160], defaut: [408, 300] },
-  mission: { min: [380, 320], defaut: [452, 362] },
-  agents: { min: [280, 240], defaut: [331, 342] },
-  audio: { min: [380, 170], defaut: [462, 178] },
-  video: { min: [300, 170], defaut: [378, 178] },
-  dossier: { min: [300, 140], defaut: [378, 152] },
-  capture: { min: [220, 170], defaut: [491, 309] },
+  image: { min: [204, 138], defaut: [491, 309] },
+  lien: { min: [228, 138], defaut: [434, 356] },
+  pdf: { min: [236, 148], defaut: [348, 318] },
+  document: { min: [236, 132], defaut: [348, 240] },
+  note: { min: [246, 158], defaut: [408, 391] },
+  texte: { min: [246, 150], defaut: [408, 300] },
+  mission: { min: [328, 200], defaut: [452, 362] },
+  agents: { min: [274, 180], defaut: [331, 342] },
+  audio: { min: [312, 140], defaut: [462, 178] },
+  video: { min: [280, 146], defaut: [378, 178] },
+  dossier: { min: [268, 118], defaut: [378, 152] },
+  capture: { min: [204, 138], defaut: [491, 309] },
   plan: { min: [320, 220], defaut: [440, 320] },
-  tache: { min: [300, 200], defaut: [400, 260] },
+  tache: { min: [288, 166], defaut: [400, 260] },
   // tableau blanc
   adhesif: { min: [96, 72], defaut: [220, 220] },
   texte_libre: { min: [40, 40], defaut: [280, 56] },

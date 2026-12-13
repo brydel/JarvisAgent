@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { fixtureDemo } from "../demo/fixture";
 import { carte } from "../donnees/essais";
 import type { ObjetBoard } from "../types";
-import { composerContexte, MAX_SOURCES, placerMission, sourceBrief } from "./brief";
+import { composerContexte, MAX_SOURCES, placerCarte, placerMission, sourceBrief } from "./brief";
 
 describe("extraits du Board", () => {
   it("isole la version de la carte et ne joint aucune métadonnée interne", () => {
@@ -126,4 +126,12 @@ describe("placement de la mission", () => {
     expect(libre(position, objets)).toBe(true);
     expect(placerMission([source], objets.reverse(), centre)).toEqual(position);
   });
+});
+
+it("place les cartes successives hors de tout chevauchement même si la vue s’est décalée", () => {
+  const note = { x: 10, y: 10, largeur: 336, hauteur: 222 };
+  const zone = { ...note, x: -30, y: -47 };
+  expect(placerCarte([], zone)).toEqual({ x: -30, y: -47 });
+  expect(placerCarte([carte("note", note)], zone)).toEqual({ x: -30, y: -244 });
+  expect(placerCarte([carte("note", note)], { ...note, largeur: 312, hauteur: 132 })).toEqual({ x: 10, y: -154 });
 });

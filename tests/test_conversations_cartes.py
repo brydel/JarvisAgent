@@ -46,6 +46,8 @@ class CartesConversationTest(test_board_v2.Base):
         objets = {o["id"]: o for o in board.objets(self.org, "Atelier")["objets"]}
         a, b = objets[tache["objet_id"]], objets[decision["objet_id"]]
         self.assertEqual((a["type"], a["meta"]["statut"], b["type"]), ("tache", "à faire", "note"))
+        self.assertEqual((a["largeur"], a["hauteur"]), (332, 186))
+        self.assertEqual((b["largeur"], b["hauteur"]), (336, 222))
         self.assertNotIn("statut", b["meta"])
         self.assertNotEqual((a["x"], a["y"]), (b["x"], b["y"]))
         for carte, nature in ((a, "tache"), (b, "decision")):

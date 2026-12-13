@@ -1,0 +1,195 @@
+/* La géométrie du Board reste fixe pendant le zoom. Seul un redimensionnement change le contenu visible. */
+.carte.c-mission:not(.carte-compacte, .carte-resume, .carte-bloc) {
+  container: mission / size;
+  overflow: hidden;
+}
+.carte.c-agents:not(.carte-compacte, .carte-resume, .carte-bloc) {
+  container: equipe / size;
+  padding: 0;
+}
+
+/* Garder une seule indication si l’accord figure déjà dans la carte.
+   Le badge externe reste disponible sur les missions sans étape de validation visible. */
+.c-mission:has(.accord-etape) ~ .etats-carte [data-approbation],
+.carte-compacte[data-accord=true] ~ .etats-carte [data-approbation] { display: none; }
+
+/* Mission. L'étape prioritaire et les portraits partagent le pied de la carte. */
+.carte.c-mission .contenu {
+  padding: clamp(12px, 7cqh, 20px) clamp(15px, 5.5cqw, 24px);
+  justify-content: space-between;
+  gap: 8px;
+}
+.carte.c-mission .ligne1 {
+  padding-bottom: 0;
+  border: none;
+  gap: 8px;
+}
+.c-mission .etiquette-type, .c-agents .titre-equipe {
+  color: var(--rl-titre);
+  font: var(--fw-medium) var(--fsc-base)/22px var(--font-sans);
+}
+.c-mission .etiquette-type svg, .c-agents .entete > svg { color: var(--rl-petale); }
+.c-mission .statut-pill {
+  font-size: var(--fsc-sm);
+  font-weight: var(--fw-medium);
+  gap: 7px;
+}
+.c-mission .statut-pill.en-cours { color: var(--rl-glace); }
+.c-mission .statut-pill.reussie { color: var(--text-success); }
+.c-mission .statut-pill.echouee, .c-mission .signal-mission.erreur span { color: var(--rl-erreur); }
+.c-mission .statut-pill.attente, .c-mission .signal-mission.accord span { color: var(--text-warning); }
+.c-mission .statut-pill .point-statut { width: 8px; height: 8px; }
+.carte.c-mission h3 {
+  flex: none;
+  margin: 0;
+  padding-top: 4px;
+  color: var(--rl-titre);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  font-size: clamp(25px, 7.8cqw, var(--fsc-title));
+  line-height: 1.04;
+}
+.c-mission .progression { gap: 13px; }
+.c-mission .progression .barre { height: 6px; border-radius: 6px; background: var(--rl-filet); }
+.c-mission .progression .barre > span { background: var(--rl-petale); }
+.c-mission .progression output { color: var(--rl-texte); }
+.carte.c-mission .bas {
+  margin-top: 0;
+  min-height: 0;
+  gap: 16px;
+  border-top: 1px solid var(--rl-filet);
+  padding-top: 10px;
+}
+.c-mission .signal-mission {
+  min-width: 0;
+  font: var(--fw-medium) var(--fsc-sm)/20px var(--font-sans);
+  color: var(--rl-discret);
+}
+.c-mission .signal-mission span { display: flex; align-items: center; gap: 6px; }
+.c-mission .signal-mission strong {
+  display: block;
+  color: var(--rl-titre);
+  font: var(--fw-medium) 17px/22px var(--font-sans);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.c-mission .pile-avatars { flex: none; }
+.c-mission .pile-avatars > * { margin-left: -6px; }
+.c-mission .pile-avatars > :first-child { margin-left: 0; }
+.c-mission .echeance-mission, .c-mission .depuis,
+.c-mission .outils-mission, .c-mission .etapes { display: none; }
+.c-mission .echeance-mission { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.c-mission .etapes .accord-etape { font-size: var(--fsc-meta); color: var(--text-warning); }
+.c-mission .etapes .accord .coche { border-color: var(--warning); }
+
+@container mission (height < 324px) {
+  .c-mission .pile-avatars > * { max-width: 35px; max-height: 35px; }
+}
+@container mission (height < 207px) {
+  .carte.c-mission .contenu { padding-block: 12px; gap: 6px; }
+  .carte.c-mission h3 { font-size: 25px; }
+  .carte.c-mission .bas { padding-top: 7px; }
+}
+@container mission (height < 184px) {
+  .carte.c-mission h3 { -webkit-line-clamp: 1; }
+}
+@container mission (height < 158px) or (width < 274px) {
+  .c-mission .signal-mission strong { display: none; }
+  .c-mission .pile-avatars > * { max-width: 29px; max-height: 29px; }
+}
+@container mission (height < 132px) {
+  .carte.c-mission .bas { display: none; }
+}
+@container mission (height >= 324px) {
+  .carte.c-mission .contenu { justify-content: start; gap: 10px; }
+  .c-mission .etapes { display: grid; margin: 0; gap: 4px; }
+  .c-mission .etapes li { gap: 9px; min-height: 22px; line-height: 22px; }
+  .c-mission .coche { width: 20px; height: 20px; }
+  .carte.c-mission .bas { margin-top: auto; padding-top: 8px; }
+  .c-mission .echeance-mission { display: block; }
+  .c-mission .signal-mission { display: none; }
+  .c-mission .pile-avatars:empty { display: none; }
+}
+@container mission (width < 370px) {
+  .c-mission .echeance-mission span:first-child { display: none; }
+}
+@container mission (height >= 240px) and (width >= 360px) {
+  .c-mission .statut-pill .depuis { display: inline; margin-left: -5px; }
+}
+@container mission (height >= 365px) {
+  .c-mission .outils-mission { display: flex; margin: 0; }
+}
+@container mission (height >= 402px) {
+  .carte.c-mission .contenu { gap: 14px; }
+  .c-mission .etapes { gap: 8px; }
+  .c-mission .etapes li { min-height: 26px; }
+  .c-mission .coche { width: 24px; height: 24px; }
+}
+
+/* Équipe. À hauteur réduite, les noms et les rôles s'alignent de part et d'autre du même rang. */
+.carte.c-agents .entete {
+  min-width: 0;
+  margin: 14px 17px 4px;
+  padding-bottom: 10px;
+  border-color: var(--rl-filet);
+}
+.c-agents .titre-equipe { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c-agents .badge-actifs {
+  flex: none;
+  white-space: nowrap;
+  color: var(--rl-glace);
+  font: var(--fw-medium) var(--fsc-sm)/20px var(--font-sans);
+}
+.c-agents .liste-agents { margin: 0 17px; overflow: hidden; }
+.c-agents .liste-agents li {
+  height: min(33.333%, 62px);
+  grid-template-columns: 32px minmax(0, 1fr);
+  border-color: var(--rl-filet);
+}
+.c-agents .liste-agents li:nth-child(n + 4) { display: none; }
+.c-agents .liste-agents .nom { font-weight: var(--fw-medium); line-height: 20px; }
+.c-agents .liste-agents .role { line-height: 20px; color: var(--rl-discret); }
+.c-agents .liste-agents .point { width: 9px; height: 9px; }
+.c-agents .liste-agents .outil-agent, .c-agents .marque-fournisseur { display: none; }
+.c-agents .suite-equipe {
+  margin: 0 17px;
+  color: var(--rl-discret);
+  font: var(--fw-medium) var(--fsc-meta)/20px var(--font-sans);
+}
+.c-agents .suite-equipe span { display: none; padding-bottom: 9px; }
+.c-agents .suite-equipe [data-lignes="3"] { display: block; }
+.c-agents .origine-carte { right: 17px; bottom: 9px; padding: 0; border: 0; background: none; line-height: 20px; }
+.c-agents:has(.origine-carte) .suite-equipe { min-height: 26px; }
+
+@container equipe (height < 300px) {
+  .c-agents .liste-agents .avatar { max-width: 32px; max-height: 32px; }
+  .c-agents .liste-agents .point { top: auto; bottom: 0; }
+  .c-agents .liste-agents .qui { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .c-agents .liste-agents .role { font-size: var(--fsc-sm); color: var(--rl-texte); }
+  .c-agents .liste-agents li:nth-child(3) { border: 0; }
+}
+@container equipe (height < 219px) {
+  .carte.c-agents .entete { margin-top: 10px; padding-bottom: 7px; }
+  .c-agents .liste-agents li { grid-template-columns: 28px minmax(0, 1fr); }
+  .c-agents .liste-agents .avatar { max-width: 28px; max-height: 28px; }
+  .c-agents .suite-equipe span { padding-bottom: 6px; }
+  .c-agents .origine-carte { bottom: 6px; }
+}
+@container equipe (height < 166px) {
+  .c-agents .liste-agents li { height: 50%; }
+  .c-agents .liste-agents li:nth-child(n + 3), .c-agents .suite-equipe [data-lignes="3"] { display: none; }
+  .c-agents .suite-equipe [data-lignes="2"] { display: block; }
+}
+@container equipe (height >= 300px) {
+  .carte.c-agents .entete { margin-top: 18px; padding-bottom: 12px; }
+  .c-agents .liste-agents li, .c-agents .liste-agents li:nth-child(4) {
+    display: grid;
+    height: min(25%, 65px);
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+  }
+  .c-agents .liste-agents .outil-agent { display: block; max-width: min(26cqw, 120px); }
+  .c-agents .marque-fournisseur { display: grid; }
+  .c-agents .suite-equipe [data-lignes="3"] { display: none; }
+  .c-agents .suite-equipe [data-lignes="4"] { display: block; }
+}

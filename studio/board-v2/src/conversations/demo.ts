@@ -1,3 +1,4 @@
+import { dimensions } from "../nodes/formats";
 import { ErreurApi, type Source } from "../api";
 import { sourceBrief } from "../board/brief";
 import type { ObjetBoard } from "../types";
@@ -182,7 +183,7 @@ export async function demoCreer(source: Source, demande: Conversion): Promise<{ 
     if (![x, y].every(v => Number.isFinite(v) && Math.abs(v) <= 100_000)) throw new ErreurApi("Position invalide.", 400);
     const tache = nature === "tache", colonne = tache ? "tache_id" : "decision_id";
     if (tour[colonne]) throw new ErreurApi("Cette carte existe déjà sur le Board.", 409);
-    const [largeur, hauteur] = tache ? [400, 260] as const : [408, 391] as const;
+    const { largeur, hauteur } = dimensions(tache ? "tache" : "note");
     const position = placer((await source.charger()).objets, x, y, largeur, hauteur);
     const objet_id = await source.creer({
       type: tache ? "tache" : "note", contenu, ...position, largeur, hauteur, analyser: false,

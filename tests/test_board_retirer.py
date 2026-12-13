@@ -69,6 +69,9 @@ class RetirerTest(test_board_v2.Base):
         self.assertEqual(self.chef("restaurer", "--dernier")[0], 1, "un retrait ne se restaure qu'une fois")
 
     def test_l_equipe_revient_quand_le_travail_reprend(self):
+        carte = next(o for o in self.visibles().values() if o["type"] == "agents")
+        self.assertEqual((carte["largeur"], carte["hauteur"]), (308, 224))
+        board.mettre_a_jour(self.org, carte["id"], {"largeur": 360, "hauteur": 360}, par="humain")
         travail_board.synchroniser([agent("bis-1", "done"), agent("bis-2", "done")])
         self.chef("retirer", "--espace", "repriceo", "--termines")
         self.assertFalse(any(o["type"] == "agents" for o in self.visibles().values()))
@@ -77,6 +80,7 @@ class RetirerTest(test_board_v2.Base):
         equipe = [o for o in self.visibles().values() if o["type"] == "agents"]
         self.assertEqual(len(equipe), 1)
         self.assertEqual(equipe[0]["meta"]["actifs"], 1)
+        self.assertEqual((equipe[0]["id"], equipe[0]["largeur"], equipe[0]["hauteur"]), (carte["id"], 360, 360))
 
     def test_par_le_vrai_lanceur_comme_le_chef(self):
         """`jarvis board …` passe par bin/jarvis : les sous-commandes doivent atteindre le Board (pas workmux)."""

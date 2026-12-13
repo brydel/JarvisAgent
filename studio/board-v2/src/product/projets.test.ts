@@ -63,7 +63,7 @@ describe("projets en démonstration", () => {
     const note = (await cible.lire({ objets: [a.objet_id] })).objets[0];
     expect(note).toMatchObject({
       type: "note", espace: "Étude", meta: { titre: "Brief du projet" }, contenu: "Ligne 1\nLigne 2",
-      x: 180, y: 160, largeur: 420, hauteur: 320, mission_id: null, verrouille: 0,
+      x: 180, y: 160, largeur: 336, hauteur: 222, mission_id: null, verrouille: 0,
     });
     await cible.modifier([{ id: a.objet_id, champs: { contenu: "Brief révisé" } }]);
     const graphe = await grapheGlobalDemo(source);

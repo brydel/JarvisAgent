@@ -679,6 +679,7 @@ class StockageTest(unittest.TestCase):
         self.assertEqual((carte["type"], carte["meta"]["reference_id"], carte["meta"]["titre"]),
                          ("capture", ref["id"], "Atelier Lumière — studio de design"))
         self.assertEqual(carte["asset"]["id"], ref["fichiers"]["bureau_vue"]["asset_id"])
+        self.assertEqual((carte["x"], carte["y"], carte["largeur"], carte["hauteur"]), (100, 80, 332, 192))
         self.assertIsNone(carte.get("mission"))
 
     def test_echec_de_capture_consultable_puis_relance(self):
@@ -724,6 +725,7 @@ class StockageTest(unittest.TestCase):
         from jarvis import board
         carte = next(x for x in board.objets(self.org, "accueil")["objets"] if x["id"] == pose["objet_id"])
         self.assertEqual((carte["type"], carte["meta"]["reference_id"]), ("note", ref["id"]))
+        self.assertEqual((carte["largeur"], carte["hauteur"]), (336, 222))
 
 
     @unittest.skipUnless(node_et_playwright(), "node ou Playwright absents : capture réelle non testée")

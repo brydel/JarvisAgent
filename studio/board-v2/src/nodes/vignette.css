@@ -1,0 +1,119 @@
+/* Le cadre appartient au canevas. Seul le contenu se réorganise pendant le redimensionnement. */
+.carte.carte-compacte[data-type] {
+  container: compacte / size;
+  border-radius: var(--radius-panel);
+  overflow: hidden;
+  padding: 0;
+  gap: 0;
+  color: var(--text-primary);
+  background: linear-gradient(135deg, var(--rl-voile), transparent 68%), var(--surface-card);
+}
+.carte-compacte .vignette-interieur {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: 100%;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+}
+.carte-compacte :is(.vignette-icone, .vignette-image, .vignette-equipe) {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+}
+.carte-compacte .vignette-icone,
+.carte-compacte[data-type=lien] .vignette-image {
+  width: 36px;
+  height: 36px;
+  background: color-mix(in srgb, var(--rl-glace) 10%, transparent);
+  color: var(--rl-glace);
+  border-radius: var(--radius-card);
+}
+.carte-compacte:is([data-type=mission], [data-type=note], [data-type=texte]) .vignette-icone {
+  background: color-mix(in srgb, var(--rl-petale) 11%, transparent);
+  color: var(--rl-petale);
+}
+.carte-compacte .vignette-image {
+  width: 52px;
+  height: min(64px, 100%);
+  overflow: hidden;
+  background: var(--surface-hover);
+  border-radius: var(--radius-sm);
+}
+.carte-compacte .vignette-image img { width: 100%; height: 100%; object-fit: cover; }
+.carte-compacte[data-type=lien] .vignette-image img { width: 22px; height: 22px; object-fit: contain; }
+.carte-compacte .vignette-equipe .avatar + .avatar { margin-left: -10px; box-shadow: 0 0 0 2px var(--surface-card); }
+.carte-compacte .vignette-texte { flex: 1; min-width: 0; }
+.carte-compacte .vignette-texte .titre-compact {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font: var(--fw-medium) var(--fsc-base)/22px var(--font-sans);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.carte-compacte .vignette-signal {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--text-secondary);
+  font: var(--fw-regular) var(--fsc-meta)/20px var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.carte-compacte:is([data-type=image], [data-type=capture], [data-type=audio], [data-type=video], [data-type=pdf]) .vignette-signal {
+  font-family: var(--font-mono);
+}
+.carte-compacte[data-accord=true] .vignette-signal { color: var(--text-warning); }
+.carte-compacte .vignette-actions {
+  flex: none;
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+}
+.carte-compacte[data-type] .vignette-actions .menu-carte {
+  width: var(--control-h);
+  height: var(--control-h);
+  color: var(--text-muted);
+  background: transparent;
+  border-radius: var(--radius-card);
+}
+.carte-compacte .vignette-actions .menu-carte:is(:hover, [aria-expanded=true]) { color: var(--text-primary); background: var(--surface-hover); }
+.carte-compacte .menu-carte:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.carte-compacte[data-type] .vignette-actions .badge-p { height: 20px; padding-inline: var(--space-1); }
+
+/* Les repères restent dans le dégagement mesuré. Même à 120 × 56, ils laissent le menu accessible. */
+.carte-compacte ~ .etats-carte:not(.dedans) { bottom: 100%; }
+.carte-compacte ~ .etats-carte .etat-carte { height: 20px; overflow: hidden; }
+.carte-compacte ~ .etats-carte.dedans, .carte-compacte ~ .sous-carte.repliee { display: none; }
+.carte-compacte ~ .sous-carte:not(.depliee) { grid-template-columns: minmax(0, 1fr); }
+.carte-compacte ~ .sous-carte:not(.depliee) .relations-carte { grid-template-columns: minmax(0, 1fr); }
+.carte-compacte ~ .sous-carte:not(.depliee) .precision { display: none; }
+
+@container compacte (max-width: 216px) {
+  .carte-compacte .vignette-interieur { padding-inline: var(--space-2) var(--space-1); gap: var(--space-1); }
+  .carte-compacte .vignette-image { width: 36px; height: min(44px, 100%); }
+  .carte-compacte .vignette-equipe .avatar + .avatar { display: none; }
+}
+@container compacte (max-width: 174px) {
+  .carte-compacte :is(.vignette-icone, .vignette-image, .vignette-equipe) { display: none; }
+  .carte-compacte .vignette-texte .titre-compact { font-size: var(--fsc-sm); line-height: 20px; }
+}
+@container compacte (max-height: 85px) {
+  .carte-compacte .vignette-texte .titre-compact { -webkit-line-clamp: 1; }
+  .carte-compacte .vignette-interieur { padding-block: var(--space-1); }
+  .carte-compacte .badge-p { display: none; }
+}
+@container compacte (max-height: 59px) or (max-width: 140px) {
+  .carte-compacte:not([data-accord=true]) .vignette-signal { display: none; }
+  .carte-compacte[data-accord=true] .vignette-signal { margin-top: 0; font-size: var(--fsc-meta); line-height: 16px; }
+}
+@container compacte (min-height: 50px) and (max-width: 140px) {
+  .carte-compacte:not([data-accord=true]) .vignette-texte .titre-compact { -webkit-line-clamp: 2; }
+}
+@media (pointer: coarse) {
+  .carte-compacte[data-type] .vignette-actions .menu-carte { width: var(--touch-min); height: var(--touch-min); }
+}

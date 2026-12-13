@@ -1,12 +1,12 @@
 // Ingestion : ce qui arrive de l'extérieur (fichiers déposés, presse-papiers, adresse saisie) devient des cartes.
 // Tout texte reste du texte ; une adresse n'est acceptée que si lib/ingestion.ts la reconnaît (http/https).
 import { useCallback, useEffect, useRef, type RefObject } from "react";
-import type { Source } from "../api";
+import type { Apercu, Source } from "../api";
 import type { ServicesBoard } from "../commandes/contexte";
 import { dansChamp } from "../commandes/raccourcis";
 import type { FileEcritures } from "../donnees/ecritures";
 import { cascade, depuisTexte, depuisTransfert, familleFichier, type Element } from "../lib/ingestion";
-import { TAILLES } from "../nodes/contexte";
+import { FORMATS, TAILLES } from "../nodes/contexte";
 import type { Point } from "../outils/geometrie";
 import { MARQUEUR_PRESSE_PAPIERS } from "./useServices";
 
@@ -15,6 +15,34 @@ export interface Ingestion {
   collerPressePapiers(): Promise<void>;
   choisirFichiers(accept: string): void;
   champFichier: RefObject<HTMLInputElement | null>;
+}
+
+/** L’aperçu peut arriver après un changement de titre, de couleur ou de format. Ne compléter que
+ * les champs encore intacts, à partir de la carte courante (écritures optimistes comprises). */
+async function completerLien(source: Source, file: FileEcritures, s: ServicesBoard, id: string, url: string, hote: string) {
+  let apercu: Apercu | undefined, erreur: string | undefined;
+  try {
+    apercu = await source.apercu(url);
+  } catch (e) {
+    erreur = e instanceof Error ? e.message : "Aperçu indisponible";
+  }
+  // Une modification en attente peut encore être refusée. Son contenu ne doit pas être réintroduit par l’aperçu.
+  await file.repos();
+  const o = s.objet(id);
+  if (o?.type !== "lien" || o.meta.url !== url || o.contenu !== url) return;
+  const meta = { ...o.meta };
+  if (apercu) {
+    meta.url = apercu.url;
+    if (meta.hote === hote) meta.hote = apercu.hote;
+    if (meta.titre === hote) meta.titre = apercu.titre || apercu.hote;
+    meta.description ??= apercu.description;
+    meta.site ??= apercu.site;
+    meta.apercu_image ??= apercu.image;
+    meta.favicon ??= apercu.favicon;
+  } else {
+    meta.apercu_erreur = erreur;
+  }
+  await file.modifier([{ id, champs: { meta } }]);
 }
 
 export function useIngestion(source: Source, file: FileEcritures, b: () => ServicesBoard): Ingestion {
@@ -31,17 +59,14 @@ export function useIngestion(source: Source, file: FileEcritures, b: () => Servi
       const p = cascade(base.x, base.y, i++);
       try {
         if (e.sorte === "texte") {
-          await s.creer({ type: "note", contenu: e.texte, ...p, largeur: 408, hauteur: 320, meta: { titre: e.texte.split("\n")[0]?.slice(0, 60) || "Note" } });
+          const [largeur, hauteur] = FORMATS.note!;
+          await s.creer({ type: "note", contenu: e.texte, ...p, largeur, hauteur, meta: { titre: e.texte.split("\n")[0]?.slice(0, 60) || "Note" } });
         } else if (e.sorte === "url") {
           let hote = e.url;
           try { hote = new URL(e.url).hostname; } catch { /* adresse brute */ }
-          const id = await s.creer({ type: "lien", contenu: e.url, ...p, largeur: 434, hauteur: 356, meta: { url: e.url, hote, titre: hote } });
-          source.apercu(e.url).then(async (a) => {
-            await file.modifier([{ id, champs: { meta: { url: a.url, hote: a.hote, titre: a.titre || a.hote, description: a.description, site: a.site,
-              apercu_image: a.image, favicon: a.favicon } } }]);
-          }).catch(async (x: Error) => {
-            await file.modifier([{ id, champs: { meta: { url: e.url, hote, titre: hote, apercu_erreur: x.message } } }]);
-          });
+          const [largeur, hauteur] = FORMATS.lien!;
+          const id = await s.creer({ type: "lien", contenu: e.url, ...p, largeur, hauteur, meta: { url: e.url, hote, titre: hote } });
+          void completerLien(source, file, s, id, e.url, hote);
         } else {
           const famille = familleFichier(e.fichier);
           if (!famille) {
@@ -49,9 +74,12 @@ export function useIngestion(source: Source, file: FileEcritures, b: () => Servi
             continue;
           }
           const a = await source.televerser(e.fichier);
-          const [l, h] = TAILLES[famille]?.defaut ?? [400, 300];
+          const [largeur, hauteurMax] = FORMATS[famille]!;
           const ratio = a.meta.largeur && a.meta.hauteur ? a.meta.hauteur / a.meta.largeur : 0;
-          await s.creer({ type: famille, ...p, largeur: l, hauteur: famille === "image" && ratio ? Math.round(l * ratio) + 72 : h,
+          // Le visuel garde une place sous la barre de titre, même pour un panorama ou un portrait très long.
+          const hauteur = famille === "image" && ratio > 0
+            ? Math.min(hauteurMax, Math.max(TAILLES.image!.min[1], Math.round(largeur * ratio) + 56)) : hauteurMax;
+          await s.creer({ type: famille, ...p, largeur, hauteur,
             asset_id: a.id, meta: { titre: e.fichier.name.replace(/\.[^.]+$/, "") } });
         }
       } catch (x) {

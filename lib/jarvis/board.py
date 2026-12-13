@@ -493,8 +493,9 @@ def creer_espace(tenant_id: str, nom: object, brief: object) -> dict:
         raise MissionError("board", "Le brief du projet doit contenir entre 1 et 4 000 caractères.")
     if any(unicodedata.category(ch) in ("Cc", "Cs") and ch not in "\r\n\t" for ch in brief):
         raise MissionError("board", "Le brief doit être du texte brut.")
+    largeur, hauteur = missions.TAILLES_BOARD["note"]
     carte = board_ajouter(tenant_id, nom, "note", brief.strip(), auteur="studio", x=180, y=160,
-                          largeur=420, hauteur=320, meta={"titre": "Brief du projet"},
+                          largeur=largeur, hauteur=hauteur, meta={"titre": "Brief du projet"},
                           analyser=False, nouvel_espace=True)
     return {"espace": nom, "objet_id": carte["objet_id"]}
 
@@ -595,8 +596,9 @@ def creer_mission(tenant_id: str, demande: dict) -> dict:
             _verifier_sources(c, tenant_id, espace, versions)
             mi = missions._creer_mission(c, tenant_id, objectif, specs, source="studio", demandeur="studio:humain",
                                          cle_idempotence=None, now=now)
+            largeur, hauteur = missions.TAILLES_BOARD["mission"]
             oid = missions._inserer_objet(c, tenant_id, espace, "mission", "", auteur="studio", x=x, y=y,
-                                          largeur=452, hauteur=362, priorite=priorite, meta_txt=meta,
+                                          largeur=largeur, hauteur=hauteur, priorite=priorite, meta_txt=meta,
                                           mission_id=mi["mission_id"], now=now)
             # Une provenance est navigable. Un lien « alimente » réinjecterait le texte complet
             # lors d'une nouvelle analyse, y compris les passages retirés par la personne.

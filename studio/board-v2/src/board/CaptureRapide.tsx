@@ -3,7 +3,7 @@ import { ArrowUp, FileText, StickyNote, Type, X } from "lucide-react";
 import type { NouvelObjet } from "../api";
 import type { ServicesBoard } from "../commandes/contexte";
 import { afficher } from "../commandes/raccourcis";
-import { TAILLES } from "../nodes/contexte";
+import { FORMATS as GABARITS, TAILLES } from "../nodes/contexte";
 import type { Point } from "../outils/geometrie";
 import "./capture-rapide.css";
 
@@ -16,7 +16,7 @@ type Format = typeof FORMATS[number];
 const LIMITE = 1000;
 
 function carte(type: Format["type"], contenu: string, point: Point): NouvelObjet {
-  let [largeur, hauteur] = TAILLES[type]!.defaut;
+  let [largeur, hauteur] = type === "note" ? GABARITS.note : TAILLES[type]!.defaut;
   const lignes = contenu.split("\n");
   let meta: NouvelObjet["meta"];
   if (type === "note") {

@@ -1,3 +1,4 @@
+import { dimensions } from "./nodes/formats";
 // Accès aux données. Deux sources, même interface :
 // - SourceReelle : l'API authentifiée du Studio (lib/jarvis/studio_api.py), seule source de vérité ;
 // - SourceDemo   : jeu de démonstration EN MÉMOIRE (src/demo/fixture.ts), signalé « DÉMO », jamais persisté,
@@ -598,7 +599,7 @@ export class SourceDemo implements Source {
       return carte.id;
     }
     const id = await this.creer({ type: "note", contenu: [demande.objectif, demande.contexte].filter(Boolean).join("\n\n"),
-      x, y, largeur: 452, hauteur: 362, priorite: demande.priorite,
+      x, y, ...dimensions("mission"), priorite: demande.priorite,
       meta: { titre: "Mission (démo)", description: demande.objectif }, analyser: false });
     for (const source of sources) await this.lier(source.id, id, "Source du brief", "defaut");
     return id;

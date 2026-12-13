@@ -20,7 +20,7 @@ export const EtatsCarte = memo(function EtatsCarte({ objet }: { objet: ObjetBoar
   if (!etats.length) return null;
   return (
     <div className={`etats-carte${dessus < DEBORD_HAUT ? " dedans" : ""}`} role="status">
-      {etats.map((e) => <span key={e.sorte + e.texte} className={`etat-carte ${e.sorte}`} title={e.raison}><i aria-hidden />{e.texte}</span>)}
+      {etats.map((e) => <span key={e.sorte + e.texte} className={`etat-carte ${e.sorte}`} data-approbation={e.approbation} title={e.raison}><i aria-hidden />{e.texte}</span>)}
     </div>
   );
 });

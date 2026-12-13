@@ -650,10 +650,12 @@ class Handler(BaseHTTPRequestHandler):
             self._json(201, board.creer_espace(org, corps.get("nom"), corps.get("brief")))
         elif route == "/api/v2/objets":
             type_ = str(corps.get("type") or "note")
+            largeur, hauteur = missions.TAILLES_BOARD.get(type_, (0, 0))
             o = missions.board_ajouter(
                 org, espace, type_, str(corps.get("contenu") or ""), auteur="studio",
-                x=float(corps.get("x") or 0), y=float(corps.get("y") or 0), largeur=float(corps.get("largeur") or 0),
-                hauteur=float(corps.get("hauteur") or 0), priorite=str(corps.get("priorite") or ""),
+                x=float(corps.get("x") or 0), y=float(corps.get("y") or 0),
+                largeur=float(corps.get("largeur", largeur) or 0), hauteur=float(corps.get("hauteur", hauteur) or 0),
+                priorite=str(corps.get("priorite") or ""),
                 meta=corps.get("meta") if isinstance(corps.get("meta"), dict) else {},
                 asset_id=corps.get("asset_id") or None, mission_id=corps.get("mission_id") or None,
                 # Board V2 : tout élément est contextualisé par le chef ; « analyser: false » (duplication, note vide) l'évite
