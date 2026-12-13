@@ -4,8 +4,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { RAPPORTS } from "./outils";
 
 // Mesures de fluidité (mode démo + ?charge=N cartes de types mixtes). Les durées d'image sont relevées dans la page
-// par requestAnimationFrame pendant des gestes réels (événements souris CDP). Chromium sans GPU sous WSL : les
-// chiffres sont PESSIMISTES par rapport à Chrome/Edge avec accélération matérielle sur l'ASUS.
+// par requestAnimationFrame pendant des gestes réels (événements souris CDP). Pour comparer deux versions, conserver le
+// même navigateur, la même taille de fenêtre et une charge équivalente sur la machine.
 
 async function enregistrer(page: Page) {
   await page.evaluate(() => {
@@ -46,6 +46,7 @@ for (const charge of [0, 100, 250]) {
     // vue d'ensemble : toutes les cartes sont dans le cadre (cas le plus coûteux)
     await page.getByRole("button", { name: "Ajuster à la vue" }).click();
     await page.waitForTimeout(600);
+    const total = Number(await page.locator("#liste-filtres .compte").first().textContent());
     const noeudsRendus = await page.locator(".react-flow__node").count();
     const pane = (await page.locator(".react-flow__pane").boundingBox())!;
     const cx = pane.x + pane.width / 2, cy = pane.y + pane.height / 2;
@@ -84,10 +85,11 @@ for (const charge of [0, 100, 250]) {
     const ajoutMs = Date.now() - t0;
 
     const resultats: Record<string, unknown> = fs.existsSync(SORTIE) ? JSON.parse(fs.readFileSync(SORTIE, "utf8")) : {};
-    resultats.environnement = { navigateur: `Chromium ${page.context().browser()?.version()} (Playwright, sans GPU, WSL2)`,
-      machine: "ASUS — Intel Core i9-13900H, 20 fils (WSL2)", date: new Date().toISOString(), viewport: "1672×941",
-      note: "Chiffres pessimistes : rendu logiciel. Chrome/Edge Windows avec GPU sur l'ASUS non mesuré par ce test." };
-    resultats[`charge_${charge}`] = { cartes_total: 9 + charge, noeuds_rendus_vue_ensemble: noeudsRendus, panoramique: pan, zoom_molette: zoom,
+    const viewport = page.viewportSize()!;
+    resultats.environnement = { navigateur: `Chromium ${page.context().browser()?.version()} (Playwright)`,
+      machine: `${process.platform} ${process.arch}`, date: new Date().toISOString(), viewport: `${viewport.width}×${viewport.height}`,
+      note: "Mesures locales sur la scène de démonstration. Le rendu dépend du matériel et de la charge." };
+    resultats[`charge_${charge}`] = { cartes_total: total, cartes_supplementaires: charge, noeuds_rendus_vue_ensemble: noeudsRendus, panoramique: pan, zoom_molette: zoom,
       glisser_carte: glisser, clic_ajouter_vers_carte_ms: ajoutMs };
     fs.mkdirSync(RAPPORTS, { recursive: true });
     fs.writeFileSync(SORTIE, JSON.stringify(resultats, null, 1));

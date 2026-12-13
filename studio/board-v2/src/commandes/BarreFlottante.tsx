@@ -2,6 +2,7 @@
 // sélectionné (une tâche, un lien, un livrable, une forme, plusieurs cartes…). Elle suit la vue ; elle n'existe
 // que s'il y a une sélection (aucun abonnement au zoom le reste du temps).
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Ellipsis } from "lucide-react";
 import { useStore } from "@xyflow/react";
 import { ZONE_LIBRE } from "../board/detail";
 import { COULEURS } from "../etat/ui";
@@ -11,6 +12,11 @@ import type { ObjetBoard } from "../types";
 import { titreCommande, useCommandes } from "./react";
 import { libelleDe } from "./types";
 
+// Les actions fréquentes restent sous le pointeur. Le menu du registre donne accès aux autres.
+const rapides = [
+  "mission.selection", "carte.relier", "carte.analyser", "carte.tacheInspiree", "carte.relecture",
+  "disposition.aligner.gauche", "disposition.aligner.haut", "edition.encadrer", "edition.dupliquer", "edition.supprimer",
+];
 const transformation = (s: { transform: [number, number, number] }) => s.transform;
 const egales = (a: [number, number, number], b: [number, number, number]) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 
@@ -20,14 +26,22 @@ export function BarreFlottante({ selection }: { selection: ObjetBoard[] }) {
   const ref = useRef<HTMLDivElement>(null);
   const [largeur, setLargeur] = useState(0);
   const c = useMemo(() => contexte({ selection }), [contexte, selection]);
-  const proposees = useMemo(() => registre.proposees(c, "flottante"), [registre, c]);
-  const commandes = useMemo(() => proposees.map((p) => p.cmd), [proposees]);
+  const proposees = useMemo(() => registre.proposees(c, "flottante")
+    .filter(({ cmd }) => rapides.includes(cmd.id))
+    .sort((a, b) => rapides.indexOf(a.cmd.id) - rapides.indexOf(b.cmd.id)), [registre, c]);
   const dessins = selection.every((o) => TYPES_TABLEAU.has(o.type));
-  const cartes = selection.every((o) => !TYPES_TABLEAU.has(o.type));
-  useLayoutEffect(() => setLargeur(ref.current?.offsetWidth ?? 0), [commandes.length, dessins, cartes, selection.length]);
+  useLayoutEffect(() => {
+    const barre = ref.current;
+    if (!barre) return;
+    const mesurer = () => setLargeur(barre.offsetWidth);
+    mesurer();
+    const suivi = new ResizeObserver(mesurer);
+    suivi.observe(barre);
+    return () => suivi.disconnect();
+  }, [proposees.length]);
 
   const zone = englobante(selection.map(boiteDe));
-  if (!zone || !commandes.length) return null;
+  if (!zone) return null;
   const parent = ref.current?.parentElement;
   const lMax = parent?.clientWidth ?? 1200, hMax = parent?.clientHeight ?? 800;
   const cx = (zone.x + zone.largeur / 2) * zoom + tx;
@@ -49,27 +63,16 @@ export function BarreFlottante({ selection }: { selection: ObjetBoard[] }) {
         const Icone = cmd.icone;
         const libelle = libelleDe(cmd, c);
         return (
-          <span key={cmd.id} className="groupe-flottant">
-            {i > 0 && commandes[i - 1]!.categorie !== cmd.categorie && <span className="sep" aria-hidden />}
+          <span key={cmd.id} className="groupe-flottant" data-commande={cmd.id}>
+            {i > 0 && proposees[i - 1]!.cmd.categorie !== cmd.categorie && <span className="sep" aria-hidden />}
             <button type="button" title={titreCommande(cmd, c)} aria-label={etat.disponible ? libelle : `${libelle} — indisponible : ${etat.raison}`}
               aria-pressed={cmd.actif ? Boolean(cmd.actif(c)) : undefined} aria-disabled={!etat.disponible || undefined}
-              className={cmd.id === "edition.supprimer" ? "danger" : undefined} onClick={() => executer(cmd.id, "flottante", { selection })}>
-              {Icone ? <Icone size={16} aria-hidden /> : libelle}
+              className={cmd.id === "mission.selection" ? "preparer-mission" : cmd.id === "edition.supprimer" ? "danger" : undefined} onClick={() => executer(cmd.id, "flottante", { selection })}>
+              {Icone ? <Icone size={16} aria-hidden /> : libelle}{cmd.id === "mission.selection" && "Mission"}
             </button>
           </span>
         );
       })}
-      {cartes && (
-        <span className="groupe-flottant" role="group" aria-label="Priorité">
-          <span className="sep" aria-hidden />
-          {(["P1", "P2", "P3"] as const).map((p) => (
-            <button key={p} type="button" title={`Priorité ${p}`} aria-label={`Priorité ${p}`} aria-pressed={Boolean(actif(`carte.priorite.${p}`))}
-              onClick={() => executer(actif(`carte.priorite.${p}`) ? "carte.priorite.aucune" : `carte.priorite.${p}`, "flottante", { selection })}>
-              <span className={`badge-p ${p} mini`}>{p}</span>
-            </button>
-          ))}
-        </span>
-      )}
       {dessins && (
         <span className="groupe-flottant" role="group" aria-label="Couleur">
           <span className="sep" aria-hidden />
@@ -79,6 +82,13 @@ export function BarreFlottante({ selection }: { selection: ObjetBoard[] }) {
           ))}
         </span>
       )}
+      <button type="button" className="suite-selection" aria-haspopup="menu" aria-label="Toutes les actions de la sélection"
+        title="Toutes les actions de la sélection (Maj + F10)" onClick={e => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          c.b.ui.definir({ menu: { x: rect.left, y: rect.bottom + 8, cible: selection[0]!.id, point: { x: zone.x, y: zone.y } } });
+        }}>
+        <Ellipsis size={17} aria-hidden/>
+      </button>
     </div>
   );
 }

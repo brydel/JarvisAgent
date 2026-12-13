@@ -386,8 +386,16 @@ export class SourceDemo implements Source {
     return {};
   }
   async lancerMission(demande: DemandeMission, x: number, y: number) {
-    return this.creer({ type: "note", contenu: `**Mission (démo, non lancée)** : ${demande.objectif}\n\n${demande.contexte}`.trim(),
-      x, y, largeur: 408, hauteur: 300, priorite: demande.priorite, meta: { titre: "Mission (démo)" } });
+    const sources = demande.sources ?? [];
+    const objets = new Map(this.etat.objets.map(o => [o.id, o]));
+    if (sources.some(s => objets.get(s.id)?.version !== s.version)) {
+      throw new ErreurApi("Une source a changé. Rouvre la sélection pour la relire.", 409);
+    }
+    const id = await this.creer({ type: "note", contenu: [demande.objectif, demande.contexte].filter(Boolean).join("\n\n"),
+      x, y, largeur: 452, hauteur: 362, priorite: demande.priorite,
+      meta: { titre: "Mission (démo)", description: demande.objectif }, analyser: false });
+    for (const source of sources) await this.lier(source.id, id, "Source du brief", "defaut");
+    return id;
   }
 }
 

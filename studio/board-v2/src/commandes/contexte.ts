@@ -56,7 +56,7 @@ export interface ServicesBoard {
   centreVue(): Point;
   /* ---- dialogues et ingestion ---- */
   toast(texte: string, options?: OptionsToast): void;
-  ouvrirMission(): void;
+  ouvrirMission(selection?: ObjetBoard[]): void;
   saisirLien(): void;
   choisirFichiers(accept: string): void;
   collerPressePapiers(): Promise<void>;

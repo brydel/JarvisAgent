@@ -1,7 +1,7 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Check, CircleDashed, Copy, FileText, Folder, Image as IconeImage, Link2, Loader, Music, Play, Plus, ShieldCheck, Target, Users, Video, X } from "lucide-react";
-import type { Approbation, Evenement, ObjetBoard, Priorite, ReglagesBoard } from "../types";
+import type { Approbation, Evenement, LienBoard, ObjetBoard, Priorite, ReglagesBoard } from "../types";
 import type { Inspection, Source } from "../api";
 import { ilya, libelleTache, taille, LIBELLE_TYPE } from "../lib/format";
 import { rendreNote } from "../lib/markdown";
@@ -71,6 +71,8 @@ function Rubrique({ type }: { type: string }) {
 interface Props {
   source: Source;
   objet: ObjetBoard | null;
+  liens?: LienBoard[];
+  inspecterCarte(id: string): void;
   objets: ObjetBoard[];
   evenements: Evenement[];
   approbations: Approbation[];
@@ -84,12 +86,18 @@ interface Props {
   regler: (v: Partial<ReglagesBoard>) => Promise<void>;
 }
 
-export const Panneau = memo(function Panneau({ source, objet, objets, evenements, approbations, tick, priorite, modifierMeta, decider, contextualiser, deciderProposition, reglages, regler }: Props) {
+export const Panneau = memo(function Panneau({ source, objet, objets, liens, inspecterCarte, evenements, approbations, tick, priorite, modifierMeta, decider, contextualiser, deciderProposition, reglages, regler }: Props) {
   const [onglet, setOnglet] = useState<Onglet>("details");
   const [insp, setInsp] = useState<Inspection | null>(null);
   const [comms, setComms] = useState<{ id: string; auteur: string; texte: string; cree: number }[]>([]);
   const [brouillon, setBrouillon] = useState("");
   const missionId = objet?.mission_id ?? null;
+  const sources = useMemo(() => {
+    if (!objet || !liens) return [];
+    const ids = new Set(liens.filter(l => l.cible_id === objet.id && l.style === "defaut" && l.libelle === "Source du brief")
+      .map(l => l.source_id));
+    return ids.size ? objets.filter(o => ids.has(o.id)) : [];
+  }, [objet, objets, liens]);
 
   useEffect(() => {
     let annule = false;
@@ -133,7 +141,13 @@ export const Panneau = memo(function Panneau({ source, objet, objets, evenements
             exit={{ opacity: 0 }} transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}>
             {onglet === "details" && (objet
               ? <>
-                  <SectionJarvis objet={objet} contextualiser={contextualiser} deciderProposition={deciderProposition} />
+                  {sources.length > 0 && <section className="section sources-mission" aria-label="Sources du brief">
+                    <div className="tete"><h4><Link2 size={16}/>Sources du brief</h4><span className="compte">{sources.length}</span></div>
+                    {sources.map(o => <button key={o.id} type="button" onClick={() => inspecterCarte(o.id)}>
+                      <FileText size={15} aria-hidden/><span>{o.meta.titre || o.mission?.objectif || o.asset?.nom || o.contenu.slice(0, 60) || "Carte"}</span>
+                    </button>)}
+                  </section>}
+                  {!(source.demo && sources.length) && <SectionJarvis objet={objet} contextualiser={contextualiser} deciderProposition={deciderProposition} />}
                   <Details objet={objet} insp={insp} approbations={approbations} demo={source.demo} activite={activite}
                     priorite={priorite} modifierMeta={modifierMeta} decider={decider} voirTout={() => setOnglet("activite")} />
                 </>

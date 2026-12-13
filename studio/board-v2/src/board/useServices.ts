@@ -29,7 +29,7 @@ export interface Entrees {
   rf: Rf;
   historique: Historique;
   toast(texte: string, options?: OptionsToast): void;
-  ouvrirMission(): void;
+  ouvrirMission(selection?: ObjetBoard[]): void;
   saisirLien(): void;
   choisirFichiers(accept: string): void;
   collerPressePapiers(): Promise<void>;
@@ -210,6 +210,14 @@ export function useServices(e: Entrees): ServicesBoard {
         const { rf } = E();
         const r = document.querySelector(".canevas")?.getBoundingClientRect();
         if (!r) return;
+        // Le panneau de détails couvre jusqu’à 60 % de la hauteur sur téléphone.
+        // Laisser le titre et le haut de la carte accessibles sous les actions de la sélection.
+        if (matchMedia("(max-width: 900px)").matches && !ui.lire().zen && ui.lire().presentation === null) {
+          const zoom = Math.min(rf.getZoom(), (r.width - 32) / Math.max(1, zone.largeur));
+          void rf.setViewport({ x: r.width / 2 - (zone.x + zone.largeur / 2) * zoom,
+            y: 68 - zone.y * zoom, zoom }, { duration: duree(220) });
+          return;
+        }
         const hg = rf.screenToFlowPosition({ x: r.left, y: r.top }), bd = rf.screenToFlowPosition({ x: r.right, y: r.bottom });
         const visible = zone.x >= hg.x && zone.y >= hg.y && zone.x + zone.largeur <= bd.x && zone.y + zone.hauteur <= bd.y;
         if (!visible) void rf.setCenter(zone.x + zone.largeur / 2, zone.y + zone.hauteur / 2, { zoom: rf.getZoom(), duration: duree(220) });
@@ -227,7 +235,7 @@ export function useServices(e: Entrees): ServicesBoard {
       },
 
       toast: (texte, options) => E().toast(texte, options),
-      ouvrirMission: () => E().ouvrirMission(),
+      ouvrirMission: (selection) => E().ouvrirMission(selection),
       saisirLien: () => E().saisirLien(),
       choisirFichiers: (accept) => E().choisirFichiers(accept),
       collerPressePapiers: () => E().collerPressePapiers(),
