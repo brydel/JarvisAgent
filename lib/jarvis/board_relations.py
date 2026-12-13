@@ -33,6 +33,8 @@ from .missions import MissionError, SUCCEEDED, _connecter, _evenement
 
 STYLES_EFFET = ("depend", "alimente", "inspire")
 SANS_MATIERE = (*board_tableau.TYPES, "agents", "dossier", "plan")  # jamais joints au contexte d'une autre carte
+SOURCES_AIGUILLAGE = ("note", "texte", "tache", "mission", "lien")
+CRITERES = ("p1", "p2", "p3", "termine")
 SOURCES_MAX = 6          # cartes « alimente » jointes, au plus (les plus récentes relations d'abord)
 PAR_SOURCE_MAX = 4_000   # caractères joints par carte source
 TOTAL_MAX = 12_000       # caractères joints au total (alimentations)
@@ -79,6 +81,28 @@ def etat_prerequis(o, missions: dict) -> tuple[bool, bool, str]:
     return False, False, "non suivie"
 
 
+def _actif(lien, source, cible, missions: dict) -> bool:
+    """Seules les règles reconnues du projet peuvent transmettre une donnée, y compris une citation."""
+    if source is None or cible is None or source["espace"] != cible["espace"] or source["espace"] != lien["espace"]:
+        return False
+    regle = lien["regle"]
+    if regle == "":
+        return True
+    if (not isinstance(regle, str) or lien["style"] != "alimente" or source["id"] == cible["id"]
+            or source["type"] not in SOURCES_AIGUILLAGE or cible["type"] in SANS_MATIERE):
+        return False
+    critere, _, branche = regle.partition(":")
+    if critere not in CRITERES or branche not in ("oui", "non"):
+        return False
+    if critere == "termine":
+        if source["type"] != "tache" and not (source["type"] == "mission" and source["mission_id"] in missions):
+            return False
+        _, satisfait, _ = etat_prerequis(source, missions)
+    else:
+        satisfait = source["priorite"] == critere.upper()
+    return satisfait == (branche == "oui")
+
+
 def _voisinage(c, tenant_id: str, liens: list) -> tuple[dict, dict, set]:
     """Cartes aux deux bouts de ces relations, statut de leurs missions, missions ayant un livrable accepté.
     Trois requêtes, quel que soit le nombre de relations (les identifiants passent par lots de 400)."""
@@ -87,7 +111,7 @@ def _voisinage(c, tenant_id: str, liens: list) -> tuple[dict, dict, set]:
     for i in range(0, len(ids), 400):
         lot = ids[i:i + 400]
         marques = ",".join("?" * len(lot))
-        for o in c.execute("SELECT id, type, espace, meta, mission_id, substr(contenu, 1, 160) AS debut FROM board_objets "
+        for o in c.execute("SELECT id, type, espace, meta, mission_id, priorite, substr(contenu, 1, 160) AS debut FROM board_objets "
                            f"WHERE tenant_id=? AND supprime=0 AND id IN ({marques})", (tenant_id, *lot)):
             cartes[o["id"]] = o
     mids = list({o["mission_id"] for o in cartes.values() if o["type"] == "mission" and o["mission_id"]})
@@ -139,8 +163,8 @@ def resumes(c, tenant_id: str, liens: list) -> dict[str, dict]:
 
     for l in liens:
         s, t = cartes.get(l["source_id"]), cartes.get(l["cible_id"])
-        if s is None or t is None:
-            continue  # un bout supprimé : la relation n'a plus d'effet
+        if not _actif(l, s, t, missions):
+            continue
         if l["style"] == "depend":
             suivi, termine, etat = etat_prerequis(t, missions)
             de(s["id"])["dependances"].append({**fiche(t, l), "suivi": suivi, "termine": termine, "etat": etat})
@@ -164,7 +188,7 @@ def _liens_de(c, tenant_id: str, ids: list[str], *, cote: str, styles: tuple = S
     if not ids:
         return []
     marques, st = ",".join("?" * len(ids)), ",".join("?" * len(styles))
-    return c.execute(f"SELECT id, espace, source_id, cible_id, style, cree FROM board_liens WHERE tenant_id=? AND supprime=0 "
+    return c.execute(f"SELECT id, espace, source_id, cible_id, style, regle, cree FROM board_liens WHERE tenant_id=? AND supprime=0 "
                      f"AND style IN ({st}) AND {cote} IN ({marques}) ORDER BY cree DESC, id",
                      (tenant_id, *styles, *ids)).fetchall()
 
@@ -202,7 +226,7 @@ def verifier_cycle(c, tenant_id: str, espace: str, source_id: str, cible_id: str
     `sauf` : relation en cours de modification, ignorée dans le graphe existant."""
     suivants: dict[str, list[str]] = {}
     for l in c.execute("SELECT id, source_id, cible_id FROM board_liens WHERE tenant_id=? AND espace=? AND supprime=0 "
-                       "AND style='depend'", (tenant_id, espace)):
+                       "AND style='depend' AND regle=''", (tenant_id, espace)):
         if l["id"] != sauf:
             suivants.setdefault(l["source_id"], []).append(l["cible_id"])
     chemin, vus = {cible_id: None}, [cible_id]
@@ -271,7 +295,7 @@ def contexte(tenant_id: str, objet_id: str, question: str = "") -> dict | None:
         alimentations, refs, omis, total = [], [], 0, 0
         for l in liens:
             s = cartes.get(l["source_id"])
-            if s is None:
+            if not _actif(l, s, cartes.get(l["cible_id"]), missions):
                 continue
             meta = _meta(s)
             ref = meta.get("reference_id")

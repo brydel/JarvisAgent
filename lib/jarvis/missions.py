@@ -229,10 +229,10 @@ COLONNES_AJOUTEES = {
 # « Fondations du Board » : ajouts COMPATIBLES avec le code plus ancien (colonnes facultatives, index). Ils ne
 # changent pas SCHEMA_VERSION : une version antérieure de Jarvis continue d'ouvrir la même base (retour arrière
 # possible). Suivis à part dans meta.schema_ajouts.
-AJOUTS_VERSION = 1
+AJOUTS_VERSION = 2
 COLONNES_AJOUTS = {
     "board_objets": (("travail_ref", "TEXT"),),  # référence d'une carte de travail du chef (ex-recherche meta LIKE)
-    "board_liens": (("version", "INTEGER NOT NULL DEFAULT 1"),),  # détection de conflit sur les relations
+    "board_liens": (("version", "INTEGER NOT NULL DEFAULT 1"), ("regle", "TEXT NOT NULL DEFAULT ''")),
     "evenements": (("espace", "TEXT"),),  # Board concerné : filtre du flux côté serveur (NULL = pas lié à un Board)
 }
 INDEX_AJOUTS = (
@@ -1286,16 +1286,25 @@ def lancer_contextualisation(tenant_id: str, objet_id: str, *, auteur: str, rela
         from . import board_relations
         board_relations.verifier_lancement(c, tenant_id, objet_id)  # dépendance non terminée : refus (code `bloquee`)
         meta = json.loads(o["meta"] or "{}")
-        # le contexte est celui du PROJET (l'espace du Board) : ses missions et ses autres cartes
+        # Une source conditionnelle ne passe que par le filtre de board_relations.contexte. Ne pas réinjecter
+        # son titre, son livrable ou son résumé par le voisinage ou la mémoire collective du projet.
+        reglees = c.execute(
+            "SELECT o.id, o.mission_id FROM board_liens l JOIN board_objets o ON o.tenant_id=l.tenant_id "
+            "AND o.id=l.source_id WHERE l.tenant_id=? AND l.cible_id=? AND l.regle<>'' AND l.supprime=0",
+            (tenant_id, objet_id)).fetchall()
+        sources_reglees = {r["id"] for r in reglees}
+        missions_reglees = {r["mission_id"] for r in reglees if r["mission_id"]}
         missions_cours = [r["objectif"] for r in c.execute(
-            "SELECT objectif FROM missions WHERE tenant_id=? AND id IN (SELECT mission_id FROM board_objets WHERE "
+            "SELECT id, objectif FROM missions WHERE tenant_id=? AND id IN (SELECT mission_id FROM board_objets WHERE "
             "tenant_id=? AND espace=? AND type='mission' AND supprime=0) ORDER BY cree DESC LIMIT 10",
-            (tenant_id, tenant_id, o["espace"]))]
+            (tenant_id, tenant_id, o["espace"])) if r["id"] not in missions_reglees]
         voisins = []
         for r in c.execute("SELECT id, type, meta, contenu FROM board_objets WHERE tenant_id=? AND espace=? AND supprime=0 "
                            "AND id<>? AND type NOT IN ('agents', 'dossier') ORDER BY maj DESC LIMIT 15",
                            (tenant_id, o["espace"], objet_id)):
             m_v = json.loads(r["meta"] or "{}")
+            if r["id"] in sources_reglees or str(m_v.get("livrable_de") or "") in missions_reglees:
+                continue
             # extrait marqué comme tel : sinon le modèle prend une coupure pour une information manquante
             titre_v = m_v.get("titre") or r["contenu"][:160] + ("…" if len(r["contenu"]) > 160 else "")
             if titre_v:
@@ -1309,7 +1318,7 @@ def lancer_contextualisation(tenant_id: str, objet_id: str, *, auteur: str, rela
                "url": url, "asset_id": o["asset_id"], "missions_en_cours": missions_cours,
                "espace": o["espace"], "elements_voisins": voisins}
     from . import synchro  # mémoire collective : ce que Jarvis sait déjà du sujet (donnée de contexte)
-    travail["memoire"] = synchro._effet("mémoire", synchro.memoire_pour, tenant_id,
+    travail["memoire"] = [] if reglees else synchro._effet("mémoire", synchro.memoire_pour, tenant_id,
                                         f"{titre} {o['contenu'][:400]}", o["espace"]) or []
     # relations entrantes « alimente » / « inspire » : livrables, contenus et passages cités, joints comme DONNÉES
     relie = board_relations.contexte(tenant_id, objet_id, f"{titre} {o['contenu'][:800]}")

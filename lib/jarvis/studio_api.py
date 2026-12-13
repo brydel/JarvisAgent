@@ -730,11 +730,17 @@ class Handler(BaseHTTPRequestHandler):
                 self._erreur(400, "« action » : demander, annuler ou rendre")
         elif m := re.match(r"^/api/v2/objets/(BO-[0-9a-f]{12})/commentaires$", route):
             self._json(201, {"id": board.commenter(org, m.group(1), str(corps.get("texte") or ""), auteur="studio:humain")})
+        elif route == "/api/v2/aiguillages":
+            self._json(200, board.aiguiller(org, corps, par="studio:humain"))
         elif route == "/api/v2/liens":
+            if "regle" in corps:
+                raise ValueError("Utilisez un aiguillage pour poser une règle.")
             self._json(201, {"id": board.lier(org, espace, str(corps.get("source_id")), str(corps.get("cible_id")),
                                               libelle=str(corps.get("libelle") or ""),
                                               style=str(corps.get("style") or "defaut"), par="studio")})
         elif m := re.match(r"^/api/v2/liens/(BL-[0-9a-f]{12})$", route):
+            if "regle" in corps:
+                raise ValueError("Utilisez un aiguillage pour modifier une règle.")
             # « version » facultative : périmée → 409, comme pour un objet
             r = board.modifier_lien(org, m.group(1), libelle=corps.get("libelle"), style=corps.get("style"),
                                     supprime=corps.get("supprime") if isinstance(corps.get("supprime"), bool) else None,

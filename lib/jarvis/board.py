@@ -274,7 +274,7 @@ def _valider_maj(champs: dict) -> dict:
     return propres
 
 
-def _espace_texte(espace: str) -> None:
+def _espace_exact(espace: str) -> None:
     # Le projet doit être explicite et exact. Aucun repli sur « accueil » ou nom tronqué.
     if not isinstance(espace, str) or not espace.strip() or len(espace) > ESPACE_MAX or not espace.isprintable():
         raise MissionError("board", "Indiquez le projet de la carte.")
@@ -282,7 +282,7 @@ def _espace_texte(espace: str) -> None:
 
 def versions_texte(tenant_id: str, espace: str, objet_id: str) -> list[dict]:
     """Anciennes versions uniquement. Une seule lecture vérifie aussi que la carte est toujours accessible."""
-    _espace_texte(espace)
+    _espace_exact(espace)
     c = _connecter(tenant_id)
     try:
         lignes = c.execute(
@@ -344,7 +344,7 @@ def _enregistrer_modification(c, o, champs: dict, *, par: str, now: float, ref: 
 def ecrire_texte(tenant_id: str, espace: str, objet_id: str, *, version: int, par: str,
                  contenu: str | None = None, cible: int | None = None, now: float | None = None) -> dict:
     """Enregistre ou restaure seulement le texte d'une fiche, sans contextualisation ni lancement de mission."""
-    _espace_texte(espace)
+    _espace_exact(espace)
     if (contenu is None) == (cible is None):
         raise MissionError("board", "Indiquez soit le texte, soit la version à restaurer.")
     numeros = (version,) if cible is None else (version, cible)
@@ -451,19 +451,39 @@ def supprimer_detail(tenant_id: str, ids: list[str], *, par: str, restaurer: boo
     ids = list(dict.fromkeys(str(i) for i in ids))
     marques = ",".join("?" * len(ids))
     with transaction(tenant_id) as c:
+        verrou = " FOR UPDATE" if backend().nom == "postgres" else ""
+        if verrou:
+            c.execute("SELECT tenant_id FROM reglages_tenant WHERE tenant_id=? FOR UPDATE", (tenant_id,))
         presents = {r["id"]: r for r in c.execute(
-            f"SELECT id, espace, version, supprime FROM board_objets WHERE tenant_id=? AND id IN ({marques})", (tenant_id, *ids))}
+            f"SELECT id, espace, version, supprime FROM board_objets WHERE tenant_id=? AND id IN ({marques}) ORDER BY id"
+            + verrou, (tenant_id, *ids))}
         for oid, connue in (versions or {}).items():
             o = presents.get(oid)
             if o is not None and connue is not None and int(connue) != o["version"]:
                 raise MissionError("conflit", f"l'objet {oid} a été modifié ailleurs (version {o['version']}, reçue {connue})")
         c.execute(f"UPDATE board_objets SET supprime=?, version=version+1, maj=? WHERE tenant_id=? AND id IN ({marques})",
                   (etat, now, tenant_id, *ids))
-        liens = [r["id"] for r in c.execute(
-            f"SELECT id FROM board_liens WHERE tenant_id=? AND (source_id IN ({marques}) OR cible_id IN ({marques}))",
-            (tenant_id, *ids, *ids))]
-        c.execute(f"UPDATE board_liens SET supprime=?, version=version+1, maj=? WHERE tenant_id=? AND "
-                  f"(source_id IN ({marques}) OR cible_id IN ({marques}))", (etat, now, tenant_id, *ids, *ids))
+        # Une suppression coupe le groupe entier. Restaurer sa carte ne réactive jamais de flux.
+        touches = f"tenant_id=? AND (source_id IN ({marques}) OR cible_id IN ({marques}))"
+        params = (tenant_id, *ids, *ids)
+        if restaurer:
+            # Une ancienne alimentation supprimée à la main ne doit pas réapparaître à côté d'une branche
+            # plus récente sur la même paire, ni la doubler au rétablissement d'une carte.
+            touches += (" AND regle='' AND id=(SELECT b.id FROM board_liens b WHERE b.tenant_id=board_liens.tenant_id "
+                        "AND b.source_id=board_liens.source_id AND b.cible_id=board_liens.cible_id "
+                        "ORDER BY b.supprime, b.maj DESC, b.cree DESC, b.id LIMIT 1)")
+        liens = [r["id"] for r in c.execute("SELECT id FROM board_liens WHERE " + touches, params)]
+        if not restaurer:
+            branches = c.execute("SELECT * FROM board_liens WHERE tenant_id=? AND supprime=0 AND regle<>'' AND "
+                                 f"source_id IN (SELECT source_id FROM board_liens WHERE {touches} AND supprime=0 "
+                                 "AND regle<>'') ORDER BY id" + verrou, (tenant_id, *params)).fetchall()
+            for lien in branches:
+                retire = lien["source_id"] in presents or lien["cible_id"] in presents
+                _changer_branche(c, lien, "", par=par, now=now, supprime=retire)
+                if not retire:
+                    liens.append(lien["id"])
+        c.execute(f"UPDATE board_liens SET supprime=?, version=version+1, maj=? WHERE {touches} AND supprime<>?",
+                  (etat, now, *params, etat))
         par_espace: dict[str, list[str]] = {}
         for oid in ids:
             if oid in presents:
@@ -725,7 +745,7 @@ def _completer(c, tenant_id: str, lignes: list, filtre: str, params: tuple) -> l
     if objs:
         choisis = f"SELECT id FROM board_objets WHERE {filtre}"
         liens_effet = c.execute(
-            "SELECT id, source_id, cible_id, style FROM board_liens WHERE tenant_id=? AND supprime=0 AND style IN "
+            "SELECT id, espace, source_id, cible_id, style, regle FROM board_liens WHERE tenant_id=? AND supprime=0 AND style IN "
             f"('depend', 'alimente', 'inspire') AND (source_id IN ({choisis}) OR cible_id IN ({choisis}))",
             (tenant_id, *params, *params)).fetchall()
         relations = board_relations.resumes(c, tenant_id, liens_effet)
@@ -798,6 +818,85 @@ def lire(tenant_id: str, espace: str, *, objets: list[str] | None = None, liens:
 
 # --- Relations ---------------------------------------------------------------------------------------------
 
+def _cartes_relation(c, tenant_id: str, espace: str, ids: list[str]) -> dict:
+    """Verrouiller dans un ordre stable, même quand aucune flèche ne relie encore les cartes."""
+    verrou = " FOR UPDATE" if backend().nom == "postgres" else ""
+    marques = ",".join("?" * len(ids))
+    cartes = {o["id"]: o for o in c.execute(
+        "SELECT id, type, mission_id, verrouille FROM board_objets WHERE tenant_id=? AND espace=? AND supprime=0 "
+        f"AND id IN ({marques}) ORDER BY id" + verrou, (tenant_id, espace, *ids))}
+    if len(cartes) != len(ids):
+        raise MissionError("inconnue", "Une carte est introuvable dans ce projet.")
+    return cartes
+
+
+def _changer_branche(c, lien, regle: str, *, par: str, now: float, supprime: bool = False) -> None:
+    """Une branche retirée reste un repère visuel sans transfert de contexte."""
+    style = "alimente" if regle else "defaut"
+    c.execute("UPDATE board_liens SET style=?, regle=?, supprime=?, version=version+1, maj=? WHERE tenant_id=? AND id=?",
+              (style, regle, int(supprime), now, lien["tenant_id"], lien["id"]))
+    _evenement(c, lien["tenant_id"], "board_lien_maj", now=now, lien_id=lien["id"], par=par, espace=lien["espace"],
+               version=lien["version"] + 1, supprime=supprime, source_id=lien["source_id"], cible_id=lien["cible_id"],
+               style=style)
+
+
+def aiguiller(tenant_id: str, demande: dict, *, par: str, now: float | None = None) -> dict:
+    """Remplace en une transaction les branches d'une source. Aucune analyse n'est déclenchée."""
+    champs = {"espace", "source_id", "critere", "oui_id", "non_id", "versions"}
+    if not isinstance(demande, dict) or set(demande) != champs:
+        raise MissionError("board", "Champs de l’aiguillage invalides.")
+    espace, source, critere = demande["espace"], demande["source_id"], demande["critere"]
+    oui, non, versions = demande["oui_id"], demande["non_id"], demande["versions"]
+    _espace_exact(espace)
+    if critere is None:
+        if oui is not None or non is not None:
+            raise MissionError("board", "Pour retirer l’aiguillage, retirez ses deux destinations.")
+    elif critere not in board_relations.CRITERES or oui is None:
+        raise MissionError("board", "Choisissez un critère et la destination de la branche Oui.")
+    ids = [source] + [oid for oid in (oui, non) if oid is not None]
+    if (any(not isinstance(i, str) or not re.fullmatch(r"BO-[a-f0-9]{12}", i) for i in ids)
+            or len(set(ids)) != len(ids)):
+        raise MissionError("board", "Les cartes de l’aiguillage doivent être valides et distinctes.")
+    if not isinstance(versions, dict) or any(
+            not isinstance(i, str) or not re.fullmatch(r"BL-[a-f0-9]{12}", i) or type(v) is not int or v < 1
+            for i, v in versions.items()):
+        raise MissionError("board", "Versions de relations invalides.")
+    branches = {oid: f"{critere}:{nom}" for oid, nom in ((oui, "oui"), (non, "non")) if oid}
+    now = now or time.time()
+    with transaction(tenant_id) as c:
+        # La suppression d'une ancienne cible peut aussi défaire le groupe sans toucher la nouvelle cible.
+        if backend().nom == "postgres":
+            c.execute("SELECT tenant_id FROM reglages_tenant WHERE tenant_id=? FOR UPDATE", (tenant_id,))
+        cartes = _cartes_relation(c, tenant_id, espace, ids)
+        if any(o["verrouille"] for o in cartes.values()):
+            raise MissionError("verrouille", "Déverrouillez les cartes avant de modifier l’aiguillage.")
+        origine = cartes[source]
+        if origine["type"] not in board_relations.SOURCES_AIGUILLAGE or any(
+                cartes[i]["type"] in board_relations.SANS_MATIERE for i in branches):
+            raise MissionError("board", "Ce type de carte ne convient pas à l’aiguillage.")
+        if critere == "termine" and origine["type"] != "tache" and not (
+                origine["type"] == "mission" and origine["mission_id"] and c.execute(
+                    "SELECT 1 FROM missions WHERE tenant_id=? AND id=?", (tenant_id, origine["mission_id"])).fetchone()):
+            raise MissionError("board", "Le critère Terminé exige une tâche ou une mission suivie.")
+        verrou = " FOR UPDATE" if backend().nom == "postgres" else ""
+        liens = c.execute("SELECT * FROM board_liens WHERE tenant_id=? AND espace=? AND source_id=? AND supprime=0 "
+                          "AND (regle<>'' OR cible_id IN (?,?)) ORDER BY id" + verrou,
+                          (tenant_id, espace, source, oui, non)).fetchall()
+        if versions != {l["id"]: l["version"] for l in liens}:
+            raise MissionError("conflit", "Les relations ont changé. Actualisez l’aiguillage.")
+        if len({l["cible_id"] for l in liens}) != len(liens) or any(
+                l["style"] not in ("defaut", "alimente") for l in liens):
+            raise MissionError("conflit", "Seules les relations simples ou « alimente » peuvent être converties.")
+        touches = []
+        for lien in liens:
+            _changer_branche(c, lien, branches.pop(lien["cible_id"], ""), par=par, now=now)
+            touches.append(lien["id"])
+        for cible, regle in branches.items():
+            touches.append(_inserer_lien(c, tenant_id, espace, source, cible, libelle="", style="alimente",
+                                         regle=regle, par=par, now=now))
+        return {"liens": touches}
+
+
 def lier(tenant_id: str, espace: str, source_id: str, cible_id: str, *, libelle: str = "", style: str = "defaut",
          par: str, now: float | None = None) -> str:
     """Relation entre deux cartes du même espace. Une relation posée par le moteur porte l'auteur « jarvis »."""
@@ -807,10 +906,7 @@ def lier(tenant_id: str, espace: str, source_id: str, cible_id: str, *, libelle:
     if style not in STYLES_LIEN:
         raise MissionError("board", f"style de relation inconnu : {style}")
     with transaction(tenant_id) as c:
-        for oid in (source_id, cible_id):
-            if not c.execute("SELECT 1 FROM board_objets WHERE id=? AND tenant_id=? AND espace=? AND supprime=0",
-                             (oid, tenant_id, espace)).fetchone():
-                raise MissionError("inconnue", f"objet inconnu : {oid}")
+        _cartes_relation(c, tenant_id, espace, [source_id, cible_id])
         existant = c.execute("SELECT id FROM board_liens WHERE tenant_id=? AND source_id=? AND cible_id=? AND supprime=0",
                              (tenant_id, source_id, cible_id)).fetchone()
         if existant:
@@ -821,12 +917,12 @@ def lier(tenant_id: str, espace: str, source_id: str, cible_id: str, *, libelle:
 
 
 def _inserer_lien(c, tenant_id: str, espace: str, source_id: str, cible_id: str, *, libelle: str, style: str,
-                  par: str, now: float) -> str:
+                  par: str, now: float, regle: str = "") -> str:
     """Insère une relation déjà validée et son événement dans la transaction de l'appelant."""
     lid = _id("BL")
-    c.execute("INSERT INTO board_liens (id, tenant_id, espace, source_id, cible_id, libelle, style, cree, maj, auteur) "
-              "VALUES (?,?,?,?,?,?,?,?,?,?)", (lid, tenant_id, espace, source_id, cible_id, libelle[:60], style, now, now,
-                                                "jarvis" if par.startswith("jarvis") else "humain"))
+    c.execute("INSERT INTO board_liens (id, tenant_id, espace, source_id, cible_id, libelle, style, cree, maj, auteur, regle) "
+              "VALUES (?,?,?,?,?,?,?,?,?,?,?)", (lid, tenant_id, espace, source_id, cible_id, libelle[:60], style, now, now,
+                                                  "jarvis" if par.startswith("jarvis") else "humain", regle))
     _evenement(c, tenant_id, "board_lien", now=now, lien_id=lid, source_id=source_id, cible_id=cible_id, par=par,
                espace=espace, version=1, style=style)
     return lid
@@ -840,13 +936,22 @@ def modifier_lien(tenant_id: str, lien_id: str, *, libelle: str | None = None, s
     if style is not None and style not in STYLES_LIEN:
         raise MissionError("board", f"style de relation inconnu : {style}")
     with transaction(tenant_id) as c:
-        l = c.execute("SELECT * FROM board_liens WHERE id=? AND tenant_id=?", (lien_id, tenant_id)).fetchone()
+        verrou = " FOR UPDATE" if backend().nom == "postgres" else ""
+        if supprime is False and verrou:
+            c.execute("SELECT tenant_id FROM reglages_tenant WHERE tenant_id=? FOR UPDATE", (tenant_id,))
+        l = c.execute("SELECT * FROM board_liens WHERE id=? AND tenant_id=?" + verrou, (lien_id, tenant_id)).fetchone()
         if l is None:
             raise MissionError("inconnue", "relation inconnue")
         if version is not None and int(version) != l["version"]:
             raise MissionError("conflit", f"la relation a été modifiée ailleurs (version {l['version']}, reçue {version})")
         etat = int(supprime) if supprime is not None else l["supprime"]
         nouveau = style or l["style"]
+        if l["regle"] and (nouveau != l["style"] or etat != l["supprime"]):
+            raise MissionError("conflit", "Modifiez l’aiguillage pour changer ou retirer cette branche.")
+        if l["supprime"] and not etat and c.execute(
+                "SELECT 1 FROM board_liens WHERE tenant_id=? AND source_id=? AND cible_id=? AND supprime=0",
+                (tenant_id, l["source_id"], l["cible_id"])).fetchone():
+            raise MissionError("conflit", "Une relation existe déjà entre ces cartes.")
         # devient (ou redevient) une dépendance vivante : même refus des boucles qu'à la création
         if nouveau == "depend" and not etat and (l["style"] != "depend" or l["supprime"]):
             board_relations.verifier_cycle(c, tenant_id, l["espace"], l["source_id"], l["cible_id"], sauf=lien_id)
