@@ -1,5 +1,6 @@
 """Contrôle des automatisations sur une base PostgreSQL jetable et un SQLite isolé."""
 
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -71,16 +72,52 @@ class MigrationAutomatisationsTest(BaseSQLite):
         with missions.transaction(self.org) as c:
             c.execute("DROP TABLE board_executions")
             c.execute("DROP TABLE board_automatisations")
+            c.execute("DROP TABLE board_competences")
         bilan = pg.admin.migrer_depuis_sqlite(missions.chemin_base(), self.base)
         self.assertEqual((bilan["board_automatisations"], bilan["board_executions"]), (0, 0))
+        self.assertEqual(bilan["board_competences"], 0)
         with pg.psycopg.connect(self.dsn) as c:
             c.execute("SELECT set_config('jarvis.tenant_id', %s, false)", (self.org,))
             self.assertEqual(c.execute("SELECT id FROM board_objets").fetchall(), [(self.source,)])
-        # Une réouverture locale crée également les deux tables, sans changer la carte du projet.
+        # Une réouverture locale crée également les tables, sans changer la carte du projet.
         with missions.transaction(self.org) as c:
             self.assertEqual(c.execute("SELECT id FROM board_objets").fetchone()["id"], self.source)
-            for table in ("board_automatisations", "board_executions"):
+            for table in ("board_automatisations", "board_executions", "board_competences"):
                 self.assertEqual(c.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0], 0)
+
+    def test_versions_atelier_migrees_et_isolees_en_ajout_seul(self):
+        autre = missions.creer_organisation("Autre")
+        with missions.transaction(self.org) as c:
+            # Même identifiant et mêmes versions dans deux projets et deux organisations.
+            for org, espace, version, nom in ((self.org, "A", 1, "Été"), (self.org, "A", 2, "Hiver"),
+                                              (self.org, "B", 1, "Autre projet"), (autre, "A", 1, "Privé")):
+                c.execute("INSERT INTO board_competences VALUES (?, ?, 'CP-0123456789ab', ?, ?, 12.5)",
+                          (org, espace, version, json.dumps({"nom": nom}, ensure_ascii=False)))
+        with pg.psycopg.connect(pg.admin.dsn_admin(self.base)) as c:
+            c.execute("DROP TABLE board_competences")
+        pg.admin.preparer(self.base)
+        bilan = pg.admin.migrer_depuis_sqlite(missions.chemin_base(), self.base)
+        self.assertEqual(bilan["board_competences"], 4)
+        pg.admin.preparer(self.base)
+        with pg.psycopg.connect(self.dsn, autocommit=True) as c:
+            lecture = "SELECT espace, version, fiche, cree FROM board_competences ORDER BY espace, version"
+            self.assertEqual(c.execute(lecture).fetchall(), [])
+            c.execute("SELECT set_config('jarvis.tenant_id', %s, false)", (self.org,))
+            self.assertEqual(c.execute(lecture).fetchall(),
+                             [("A", 1, '{"nom": "Été"}', 12.5), ("A", 2, '{"nom": "Hiver"}', 12.5),
+                              ("B", 1, '{"nom": "Autre projet"}', 12.5)])
+            ajout = "INSERT INTO board_competences VALUES (%s, 'A', 'CP-0123456789ab', %s, '{}', 13)"
+            with self.assertRaises(pg.psycopg.errors.InsufficientPrivilege):
+                c.execute(ajout, (autre, 2))
+            with self.assertRaises(pg.psycopg.errors.UniqueViolation):
+                c.execute(ajout, (self.org, 1))
+            with self.assertRaises(pg.psycopg.errors.CheckViolation):
+                c.execute(ajout, (self.org, 21))
+            self.assertEqual(c.execute(ajout, (self.org, 3)).rowcount, 1)
+            for requete in ("UPDATE board_competences SET fiche='{}'", "DELETE FROM board_competences",
+                            "TRUNCATE board_competences"):
+                with self.subTest(sql=requete), self.assertRaises(pg.psycopg.errors.InsufficientPrivilege):
+                    c.execute(requete)
 
     def test_preparation_rejouable_et_donnees_migrees(self):
         with pg.psycopg.connect(pg.admin.dsn_admin(self.base)) as c:

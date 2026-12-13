@@ -11,7 +11,7 @@ from __future__ import annotations
 import psycopg
 from psycopg.rows import dict_row
 
-TABLES = ("board_executions", "board_automatisations", "conversation_tours", "conversation_fils",
+TABLES = ("board_competences", "board_executions", "board_automatisations", "conversation_tours", "conversation_fils",
           "board_versions_texte", "board_relectures",
           "board_reference_fichiers", "board_reference_fragments",
           "board_references", "effets_inbox", "effets_outbox", "board_commentaires", "board_assets", "board_liens",

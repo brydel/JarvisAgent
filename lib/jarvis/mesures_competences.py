@@ -37,7 +37,8 @@ def _vagues(executions):
         except (KeyError, ValueError, TypeError, RecursionError, missions.MissionError):
             continue  # Anciennes exécutions sans mémoire ou instantané inexploitable.
         for i, mid in enumerate(ids):
-            choix = {r: memoire[r]["competence"] for r in vagues[i] if r in memoire}
+            # Une version de l'atelier ne mesure pas les performances de la seule compétence native.
+            choix = {r: memoire[r]["competence"] for r in vagues[i] if r in memoire and "atelier" not in memoire[r]}
             if choix:
                 # Une même mission revendiquée par plusieurs exécutions est ambiguë.
                 index[mid] = None if mid in index else (e["id"], i, choix)

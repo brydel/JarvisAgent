@@ -309,12 +309,15 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError
                 self._json(200, {**board.lire(org, board.nom_espace((q.get("espace") or ["accueil"])[0]),
                                               objets=ids, liens=liens), "reglages": missions.reglages_board(org)})
-            elif route in ("/api/v2/automatisations", "/api/v2/automatisations/registre"):
+            elif route in ("/api/v2/automatisations", "/api/v2/automatisations/registre", "/api/v2/automatisations/atelier"):
                 params = parse_qs(url.query, keep_blank_values=True)
                 if set(params) != {"espace"} or len(params["espace"]) != 1:
                     raise ValueError
                 espace = params["espace"][0]
-                if route.endswith("/registre"):
+                if route.endswith("/atelier"):
+                    from . import atelier
+                    self._json(200, atelier.lire(org, espace))
+                elif route.endswith("/registre"):
                     from . import memoire_orchestre, mesures_competences
                     self._json(200, {**mesures_competences.lire(org, espace),
                                      "competences": list(memoire_orchestre.COMPETENCES)})
@@ -742,6 +745,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._erreur(400, "« action » : demander, annuler ou rendre")
         elif m := re.match(r"^/api/v2/objets/(BO-[0-9a-f]{12})/commentaires$", route):
             self._json(201, {"id": board.commenter(org, m.group(1), str(corps.get("texte") or ""), auteur="studio:humain")})
+        elif route == "/api/v2/automatisations/atelier":
+            from . import atelier
+            if urlsplit(self.path).query:
+                self._erreur(400, "Le projet doit figurer uniquement dans le corps de la publication.")
+                return
+            self._json(201, atelier.publier(org, corps))
         elif route == "/api/v2/automatisations/memoire":
             from . import memoire_orchestre
             self._json(200, memoire_orchestre.chercher(org, corps))
