@@ -55,3 +55,21 @@ test('accès direct à la copie du Board en mode démo, sans fragment', async ({
   await expect(page.getByText('Mode démo', { exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('accès direct au laboratoire sans réseau externe ni sauvegarde des réponses', async ({ page, baseURL }) => {
+  const errors = watchRequests(page, baseURL);
+  await page.goto('/v2/?demo=0&vue=board&laboratoire=1#fragment-a-retirer');
+  await expect(page).toHaveURL('/v2/?demo=1&vue=board&laboratoire=1');
+  const labo = page.getByRole('dialog', { name: 'Laboratoire d’évaluation' });
+  await expect(labo.getByRole('img', { name: '3 critères étayés sur 4' })).toBeVisible();
+  await labo.getByRole('button', { name: 'Modifier l’exemple' }).click();
+  const reponse = labo.getByRole('textbox', { name: 'Réponse A' });
+  await reponse.fill((await reponse.inputValue()).replace('15 000', '12 500'));
+  await labo.getByRole('button', { name: 'Comparer localement' }).click();
+  await expect(labo.getByRole('img', { name: '4 critères étayés sur 4' })).toHaveCount(2);
+  await page.reload();
+  await expect(labo.getByRole('img', { name: '3 critères étayés sur 4' })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+  expect(await page.context().cookies()).toEqual([]);
+  expect(errors).toEqual([]);
+});

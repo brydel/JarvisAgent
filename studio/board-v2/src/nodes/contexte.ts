@@ -10,6 +10,7 @@ export interface ActionsBoard {
   dupliquer(ids: string[]): void;
   devant(ids: string[]): void;
   inspecter(id: string): void;
+  laboratoire(id: string): void;
   agrandir(src: string, titre: string): void;
   sortirDuDossier(id: string): void;
   enfants(dossierId: string): ObjetBoard[];

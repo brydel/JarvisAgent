@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, CircleCheck, CircleX, FlaskConical, History,
   LockKeyhole, PenLine, Plus, RotateCcw, UsersRound } from "lucide-react";
 import type { Source } from "../api";
+import type { Amelioration } from "../laboratoire/types";
 import { ROLES } from "./Parcours";
 import { COMPETENCES, PAR_ROLE, SPECIALITES } from "./competences";
 import { erreurFiche, normaliserFiche } from "./atelier-contrat";
@@ -15,6 +16,7 @@ type Props = {
   source: Source; bibliotheque: Bibliotheque; blocage: string; suspendu: boolean; titre: string;
   roles: RoleAuto[]; modifie: boolean; modifier(v: boolean): void; occuper(v: boolean): void;
   registre(): void; appliquer(v: VersionAtelier): void;
+  proposition?: Amelioration; comparer?(v: VersionAtelier): void;
 };
 
 function Sceau({ role }: { role: RoleAuto }) {
@@ -109,13 +111,14 @@ function Essai({ fiche, texte, modifier, verifie }: {
   </div>;
 }
 
-export function Atelier({ source, bibliotheque, blocage, suspendu, titre, roles, modifie, modifier, occuper, registre, appliquer }: Props) {
+export function Atelier({ source, bibliotheque, blocage, suspendu, titre, roles, modifie, modifier, occuper, registre, appliquer,
+  proposition, comparer }: Props) {
   const { versions, erreur: panne, actualiser, prete } = bibliotheque;
   const [etape, aller] = useState<Etape>("creation");
-  const [origine, partir] = useState<ReferenceAtelier>();
+  const [origine, partir] = useState<ReferenceAtelier | undefined>(proposition?.origine);
   const [selection, choisir] = useState<VersionAtelier>();
-  const [fiche, remplir] = useState(EXEMPLE);
-  const [texte, saisir] = useState(TEMOIN);
+  const [fiche, remplir] = useState(proposition?.fiche ?? EXEMPLE);
+  const [texte, saisir] = useState(proposition?.temoignage ?? TEMOIN);
   const [verifie, verifier] = useState(false);
   const [erreur, signaler] = useState("");
   const [occupe, bloquer] = useState(false);
@@ -197,7 +200,8 @@ export function Atelier({ source, bibliotheque, blocage, suspendu, titre, roles,
           {publie && active && <div className="at-texte">
             <CircleCheck size={28}/><h3 role="status">Version {active.version} partagée</h3>
             <p>{active.nom} est disponible dans le registre du projet pour le rôle {ROLES[active.role].nom}.</p>
-            {!blocage && <p>Ajoute-la au brouillon de la carte « {titre} ». {roles.includes(active.role) ?
+            {proposition ? <p>Retrouve la mission, les critères et les preuves du laboratoire pour mesurer l’effet de cette version.</p> :
+            !blocage && <p>Ajoute-la au brouillon de la carte « {titre} ». {roles.includes(active.role) ?
               "Les passages du rôle seront conservés." : "Ce rôle sera ajouté à ton équipe."} Tu pourras relire le plan avant de l’enregistrer.</p>}
           </div>}
           {liste && <div className="at-champs">
@@ -219,9 +223,12 @@ export function Atelier({ source, bibliotheque, blocage, suspendu, titre, roles,
                 {ancienne && " Restaurer prépare un brouillon sans effacer les autres versions."}</p>
               <button className="at-editer" onClick={() => quitter("edition")}>
                 {ancienne ? <RotateCcw size={16}/> : <PenLine size={16}/>}{ancienne ? "Restaurer cette version" : "Créer une version"}
-              </button></>}
+              </button>
+              {comparer && !proposition && !modifie && <button className="at-editer" onClick={() => comparer(active)}>
+                <FlaskConical size={16}/>Comparer au laboratoire
+              </button>}</>}
           </div>}
-          {((!liste && !publie && (erreur || probleme)) || (active && blocage)) &&
+          {((!liste && !publie && (erreur || probleme)) || (!proposition && active && blocage)) &&
             <p role="alert" className="at-message">{active ? blocage : erreur || probleme}</p>}
         </div>
         {(!liste || active) && <Apercu fiche={active ?? fiche} version={active?.version} confirmation={etape === "partage"}/>}
@@ -233,7 +240,7 @@ export function Atelier({ source, bibliotheque, blocage, suspendu, titre, roles,
         <button className="cx-danger" onClick={() => quitter(attente)}>Abandonner</button></> :
         <>
           {liste ? <button onClick={() => aller("creation")}><ArrowLeft size={15}/>{modifie ? "Reprendre le brouillon" : "Retour"}</button> :
-            etape === "creation" || publie ? <button onClick={() => quitter("registre")}><ArrowLeft size={15}/>Voir le registre</button> :
+            etape === "creation" || publie ? <button onClick={() => quitter("registre")}><ArrowLeft size={15}/>{proposition ? "Retour au laboratoire" : "Voir le registre"}</button> :
             <button disabled={occupe} onClick={() => { signaler(""); aller(essai ? "creation" : "essai"); }}>
               <ArrowLeft size={15}/>{essai ? "Modifier" : "Retour"}</button>}
           {etape === "creation" && <><span>{origine ? repart : "Essai sans agent"}</span>
@@ -245,7 +252,9 @@ export function Atelier({ source, bibliotheque, blocage, suspendu, titre, roles,
           </>}
           {etape === "partage" && <button className="cx-sauver" disabled={occupe || !pret || !prete} onClick={partager}>
             <UsersRound size={16}/>{occupe ? "Partage…" : "Confirmer le partage"}</button>}
-          {active && <button className="cx-sauver" disabled={!!blocage || (modifie && liste)}
+          {active && proposition && comparer && publie && <button className="cx-sauver" onClick={() => comparer(active)}>
+            Comparer cette version<ArrowRight size={16}/></button>}
+          {active && !proposition && <button className="cx-sauver" disabled={!!blocage || (modifie && liste)}
             onClick={() => appliquer(active)}>Utiliser dans l’orchestre<ArrowRight size={16}/></button>}
         </>}
     </footer>}
