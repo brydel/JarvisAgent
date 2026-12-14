@@ -14,11 +14,12 @@ import { experience } from "./conseils";
 import { verifierPlan } from "./contrat";
 import { INITIALES, local } from "./simulation";
 import { COTES, type Apercu, type Cote, type Essai, type Fournisseur, type Historique, type Lancement,
-  type Paire, type Plan, type Revision, type ServiceLaboratoire, type Variante } from "./types";
+  type ComparaisonEquipe, type Paire, type Plan, type Revision, type ServiceLaboratoire, type Variante } from "./types";
 
 type Props = {
   source: Source; service: ServiceLaboratoire; historique: Historique; sources: ObjetBoard[]; titres: Map<string, string>;
   initiale?: string; versions: VersionAtelier[]; version?: VersionAtelier; reprendre?: Essai; edition: boolean;
+  comparaison?: ComparaisonEquipe;
   revision?: Revision; occupe: boolean; suspendu: boolean; modifie(v: boolean): void; retour(): void; effacerErreur(): void;
   lancer(d: Lancement, masque: boolean): void; lire(essai: Essai, masque: boolean): void;
 };
@@ -37,6 +38,11 @@ function initial(p: Props): Paire<Variante> {
   const disponibles = p.historique.connexions.filter(f => !f.raison).sort((a, b) =>
     Number(a.payant) - Number(b.payant) || Number(a.fournisseur === "factice") - Number(b.fournisseur === "factice"));
   const premier = disponibles[0]?.fournisseur ?? "factice";
+  if (p.comparaison) {
+    const fournisseur = disponibles.find(f => f.fournisseur === "factice")?.fournisseur ?? premier;
+    const [a, b] = p.comparaison.profils;
+    return [{ ...a, fournisseur }, { ...b, fournisseur }];
+  }
   if (v) {
     const autre = p.versions.filter(x => x.id === v.id && x.version !== v.version)
       .sort((a, b) => Math.abs(v.version - a.version) - Math.abs(v.version - b.version))[0];
@@ -140,8 +146,9 @@ export function Preparation(p: Props) {
   const [id, selectionner] = useState(numero ?? p.sources.find(o => o.type === "note" && !o.verrouille)?.id
     ?? p.sources.find(o => !o.verrouille)?.id ?? "");
   // Garder les champs saisis hors ligne indépendants du formulaire qui peut partir au serveur.
-  const [commun, decrire] = useState({ objectif: base?.plan.objectif ?? "", attendus: base?.plan.attendus.join("\n") ?? "" });
-  const [prive, editer] = useState(p.edition ? commun : { objectif: "", attendus: "" });
+  const [commun, decrire] = useState({ objectif: base?.plan.objectif ?? p.comparaison?.objectif ?? "",
+    attendus: base?.plan.attendus.join("\n") ?? "" });
+  const [prive, editer] = useState(p.edition || p.comparaison ? commun : { objectif: "", attendus: "" });
   const [variantes, configurer] = useState<Paire<Variante>>(() => initial(p));
   const [selection, choisir] = useState<PassageMemoire[]>(() => base?.passages ?? []);
   const [textes, saisir] = useState<Paire<string>>(() => p.revision && p.edition ?
@@ -234,7 +241,8 @@ export function Preparation(p: Props) {
         </label>
       </> : <>
         <div className="rlab-ligne">
-          <h3>{p.revision ? "Tester la nouvelle version" : p.edition ? "Modifier le cas local" : "Nouvel essai"}</h3>
+          <h3>{p.comparaison ? "Comparer deux spécialités" : p.revision ? "Tester la nouvelle version" :
+            p.edition ? "Modifier le cas local" : "Nouvel essai"}</h3>
           {!p.edition && <div className="rlab-seg" role="group" aria-label="Mode de comparaison">
             <button type="button" aria-pressed={!horsLigne} disabled={!connecte || enCours || !p.sources.length}
               onClick={() => { basculer(false); alerter(""); }}>Sur le Board</button>
@@ -309,7 +317,8 @@ export function Preparation(p: Props) {
         <button type="button" onClick={() => confirmer(false)}>Garder</button>
         <button type="button" className="cx-danger" onClick={retour}>Abandonner</button>
       </> : <>
-        <button type="button" disabled={enCours} onClick={retour}><ArrowLeft size={15}/>{bilan ? "Modifier" : "Retour"}</button>
+        <button type="button" disabled={enCours} onClick={retour}><ArrowLeft size={15}/>
+          {bilan ? "Modifier" : p.comparaison ? "Mon équipe" : "Retour"}</button>
         {bilan ? <button type="button" className="cx-sauver" disabled={enCours || !accord}
           onClick={() => p.lancer(bilan.envoi, masque)}><FlaskConical size={16}/>
           {p.source.demo || variantes[0].fournisseur === "factice" ? "Lancer la simulation" : "Lancer les deux analyses"}

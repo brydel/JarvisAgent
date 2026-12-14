@@ -73,3 +73,23 @@ test('accès direct au laboratoire sans réseau externe ni sauvegarde des répon
   expect(await page.context().cookies()).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test('équipe de démonstration, sans envoi ni mémorisation des choix', async ({ page, baseURL }) => {
+  const errors = watchRequests(page, baseURL);
+  await page.goto('/v2/?demo=0&vue=board&direction=1#fragment-a-retirer');
+  await expect(page).toHaveURL('/v2/?demo=1&vue=board&direction=1');
+  const equipe = page.getByRole('dialog', { name: 'Composer une équipe' });
+  const avis = equipe.getByRole('img', { name: /9 fois sur 10 cartes/ });
+  await expect(avis).toBeVisible();
+  await expect(equipe).toContainText('Votes fictifs');
+  await equipe.getByRole('switch', { name: 'Tenir compte du Laboratoire' }).click();
+  await expect(equipe.getByRole('heading', { name: 'Vérifier les risques' })).toBeVisible();
+  await equipe.getByRole('button', { name: 'Appliquer au brouillon' }).click();
+  await expect(page.getByRole('button', { name: 'Annuler la proposition' })).toBeVisible();
+  await page.reload();
+  await expect(avis).toBeVisible();
+  await expect(equipe.getByRole('heading', { name: 'Contrôler la cohérence' })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+  expect(await page.context().cookies()).toEqual([]);
+  expect(errors).toEqual([]);
+});

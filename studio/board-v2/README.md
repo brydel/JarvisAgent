@@ -343,6 +343,66 @@ Pour vérifier le parcours sans fournisseur payant, lance `PYTHONPATH=lib:tests 
 depuis la racine puis `npm run build`, `npx vitest run src/laboratoire` et `npx playwright test laboratoire.spec.ts`
 depuis `studio/board-v2`.
 
+## Composer une équipe
+
+Dans le menu d’une carte ou la palette `Ctrl/Cmd + K`, choisis **Composer une équipe**. Le même outil est
+disponible dans le pilotage du **Chef d’orchestre**. Le lien direct est
+`/v2/?vue=board&direction=1&carte=BO-…`.
+
+Dans la [démo de l’équipe](/v2/?demo=1&vue=board&direction=1), sélectionne **Qualité** puis désactive et
+réactive **Laboratoire**. Neuf décisions fictives sur dix font passer de **Vérifier les risques** à
+**Contrôler la cohérence**. En **Rédaction**, six sur dix laissent **Synthétiser** en place. Ces deux séries
+illustrent la règle de décision dans la scène de lancement. Elles restent hors de l’historique.
+
+1. Garde le parcours de la carte ou saisis un objectif et choisis **Proposer**. Le planificateur local
+   détermine les rôles et leurs dépendances. L’orchestre calcule les vagues et les tentatives autorisées.
+2. Sélectionne un rôle pour lire la consigne, les résultats du projet et les décisions comparables.
+   **Changer** permet de choisir une spécialité du registre ou une version précise de l’Atelier. Le menu
+   inclut les versions courantes, celles déjà retenues et celles des comparaisons pertinentes.
+3. Dans **Réglages**, ajuste le budget d’essais, les rôles simultanés et l’influence des missions du projet.
+   La priorité du Laboratoire filtre les **motifs de vote**. La rapidité et le coût API expriment le critère
+   choisi par la personne qui a évalué la réponse. Aucune durée ni dépense future n’est prédite.
+4. **Préparer un essai** ouvre le Laboratoire avec la carte, l’objectif et deux profils de même rôle.
+   Ajoute tes critères et vérifie les deux documents avant de confirmer un envoi. La simulation est
+   présélectionnée quand elle est disponible. **Mon équipe** permet de retrouver le brouillon.
+5. Après une décision A ou B au Laboratoire, choisis **Composer une équipe** puis **Reprendre ce profil**.
+   Sur une carte sans parcours, tu peux reprendre explicitement l’objectif de l’essai et le profil. Un
+   rôle absent peut être ajouté sans document ni dépendance. Vérifie ses liens dans l’orchestre.
+6. **Appliquer au brouillon** permet de contrôler le résultat dans l’orchestre. **Annuler la proposition**
+   restaure le brouillon précédent jusqu’à la prochaine modification ou sauvegarde. **Enregistrer** et
+   **Préparer** restent des actions distinctes.
+
+### Interprétation et limites
+
+Le registre classe les compétences selon les mots de l’objectif et les consignes. À partir de trois résultats
+réels pour le rôle et la compétence, le bilan des missions peut départager des profils proches. Les
+affectations existantes, y compris les rôles laissés sans spécialité, sont conservées tant que l’objectif
+reste identique. Un changement de spécialité conserve les passages du rôle. Un nouvel objectif repart sans
+ces accès, avec confirmation si le parcours contenait des affectations.
+
+Le navigateur lit les résumés des 40 derniers essais et les compteurs des 100 dernières exécutions du
+projet actif. Une seule décision par carte et par paire exacte est retenue, la plus récente, y compris si
+les côtés A et B ont été inversés. Le calcul exclut simulations, textes collés, essais incomplets,
+avis incertains et comparaisons où plusieurs paramètres varient. Les votes restent séparés par rôle,
+fournisseur, profils et priorité. Le rapprochement des objectifs repose sur les mots en commun. Une
+négation ou un rapprochement trop faible écarte la comparaison.
+
+Une autre spécialité peut remplacer la suggestion du registre si elle correspond aussi à la demande,
+obtient la majorité sur toutes les cartes comparées, égalités et doubles refus compris, et si la borne
+basse de l’intervalle de Wilson à 95 % dépasse 50 % sur au moins cinq choix tranchés. Ce calcul suppose
+les cartes indépendantes. Des avis contradictoires, plusieurs alternatives gagnantes ou une version de
+l’Atelier à relire laissent la décision à la personne. Le fournisseur de l’orchestre reste inchangé.
+
+L’application relit le parcours, les résultats et les versions sélectionnées. Un conflit de version ou
+une exécution ouverte bloque l’opération. Le plan enregistre les identifiants de compétences, les versions
+choisies et les références des preuves, sans joindre les rapports ni les votes du Laboratoire. Le calcul
+réutilise les routes authentifiées du projet et le moteur d’ordonnancement existant. Aucune nouvelle table
+ni clé de fournisseur n’est requise.
+
+Depuis `studio/board-v2`, lancer `npm run build`, `npx vitest run src/direction` puis
+`npx playwright test direction.spec.ts laboratoire.spec.ts`. Les tests utilisent la démo, des résumés
+synthétiques et le serveur Studio isolé avec un exécutant factice.
+
 ## Fiches de cartes
 
 Dans la [démo du Board](/v2/?demo=1&vue=board&carte=BO-demo-note), la **Note de cadrage** est déjà sélectionnée. Choisis **Fiche**, utilise le menu de la carte ou appuie sur `Ctrl/Cmd + Entrée` depuis le canevas.

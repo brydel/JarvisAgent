@@ -84,21 +84,30 @@ export function ameliorer(essai: Essai, i: 0 | 1, versions: VersionAtelier[], ac
   return { fiche, origine, temoignage: Array.from(essai.rapports[i].texte).slice(0, 10000).join("") };
 }
 
-/** Dernier arbitrage par source distincte, dans les deux sens. Une répétition ne crée pas une observation. */
+/** Une seule décision par paire exacte et par carte, avant tout filtre de motif ou d’objectif. */
+export function derniersDuels(essais: Resume[]) {
+  const vus = new Set<string>();
+  return essais.filter(e => e.verdict && !e.simulation && e.statut === "SUCCEEDED"
+    && e.variantes.every(v => v.fournisseur !== "factice"))
+    .sort((l, r) => r.verdict!.cree - l.verdict!.cree || r.cree - l.cree || l.mission_id.localeCompare(r.mission_id))
+    .filter(e => {
+      const cle = [e.source_id, ...e.variantes.map(identite).sort()].join("|");
+      if (vus.has(cle)) return false;
+      vus.add(cle);
+      return true;
+    });
+}
+
 export function historiquePaire(essais: Resume[], variantes: [Variante, Variante]) {
   const [a, b] = variantes.map(identite);
-  const vus = new Set<string>();
   const bilan = { a: 0, b: 0, egalite: 0, aucun: 0 };
-  const duels = essais.filter(e => e.verdict && !e.simulation && e.statut === "SUCCEEDED")
-    .sort((l, r) => r.verdict!.cree - l.verdict!.cree);
-  for (const e of duels) {
+  for (const e of derniersDuels(essais)) {
     const [g, d] = e.variantes.map(identite);
-    if (vus.has(e.source_id) || !((g === a && d === b) || (g === b && d === a))) continue;
-    vus.add(e.source_id);
+    if (!((g === a && d === b) || (g === b && d === a))) continue;
     const choix = e.verdict!.choix;
     bilan[g === a ? choix : choix === "a" ? "b" : choix === "b" ? "a" : choix]++;
   }
-  return { ...bilan, nombre: vus.size };
+  return { ...bilan, nombre: bilan.a + bilan.b + bilan.egalite + bilan.aucun };
 }
 
 /** Intervalle de Wilson sur les décisions tranchées uniquement. Aucune extrapolation à de nouveaux projets. */

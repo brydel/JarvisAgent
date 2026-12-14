@@ -223,7 +223,8 @@ export class SourceReelle implements Source {
     return poster<{ liens: string[] }>("/api/v2/aiguillages", { ...a, espace: this.espace });
   }
   automatisations(signal?: AbortSignal) {
-    return json<EtatAutomatisations>("/api/v2/automatisations?espace=" + encodeURIComponent(this.espace), { signal });
+    return json<EtatAutomatisations>("/api/v2/automatisations?espace=" + encodeURIComponent(this.espace),
+      { signal, cache: "no-store" });
   }
   async registreCompetences(signal?: AbortSignal) {
     const chemin = "/api/v2/automatisations/registre?espace=" + encodeURIComponent(this.espace);

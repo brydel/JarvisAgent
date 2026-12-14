@@ -5,6 +5,7 @@ export type Cote = 0 | 1;
 export const COTES = [0, 1] as const;
 export type Fournisseur = "claude" | "codex" | "factice";
 export type Variante = { role: RoleAuto; competence: Competence; fournisseur: Fournisseur; atelier?: ReferenceAtelier };
+export type ComparaisonEquipe = { source_id: string; objectif: string; profils: Paire<Omit<Variante, "fournisseur">> };
 export type Plan = { objectif: string; source_id: string; attendus: string[]; preuves: Preuve[]; variantes: Paire<Variante> };
 export type Apercu = { documents: Paire<string>; payants: Paire<boolean>; empreinte: string };
 export type Mesures = {
