@@ -3,6 +3,15 @@
   background: radial-gradient(ellipse at 2% 1%, var(--rl-halo), transparent 58%),
     linear-gradient(140deg, var(--rl-voile), transparent 44%), var(--rl-panneau);
 }
+/* Le dialogue modal est peint au-dessus du Board. Isoler le flou sur le fond
+   évite de le recalculer sous les boutons et la rosace à chaque interaction. */
+@supports selector(:has(:modal)) {
+  #racine:has(.ra-dialogue[data-direction=true]:modal) {
+    filter: blur(12px) saturate(.82);
+    will-change: filter;
+  }
+  .ra-dialogue[data-direction=true]:modal::backdrop { backdrop-filter: none; }
+}
 [data-direction=true] .ra-entete .ra-fermer { margin-left: auto; }
 .ro-inspecteur .rd-ouvrir {
   width: 100%; padding: 0 8px 0 12px; min-height: 38px; font-size: 13px; justify-content: flex-start;
