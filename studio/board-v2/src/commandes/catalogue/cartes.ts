@@ -1,7 +1,7 @@
 // Cartes intelligentes : chaque type de carte déclare ici ses actions contextuelles. Elles apparaissent dans la barre
 // flottante au-dessus de la sélection et dans le menu contextuel, et restent trouvables dans la palette.
 // Aucune de ces actions ne lance un agent ni un effet externe sans que le libellé le dise.
-import { GitFork, BookOpen, BrainCircuit, FileCheck2, FileWarning, FlaskConical, ImageDown, LibraryBig, Link2, ListTodo, Minimize2, PanelRight, PencilRuler, ScanSearch, Sparkles, Spline, ThumbsUp, Trash2, Waypoints, Workflow } from "lucide-react";
+import { GitFork, BookOpen, BrainCircuit, FileCheck2, FileWarning, FlaskConical, ImageDown, LibraryBig, Link2, ListTodo, Minimize2, PanelRight, PencilRuler, ScanSearch, Sparkles, Spline, ThumbsUp, Trash2, UsersRound, Waypoints, Workflow } from "lucide-react";
 import { cartesProches, estLivrable } from "../../cartes/etat";
 import { COULEURS, type NomCouleur } from "../../etat/ui";
 import { TAILLES } from "../../nodes/contexte";
@@ -132,6 +132,8 @@ export const MENU_AUTOMATISATIONS = [
     motsCles: "créer une compétence spécialisation fiche consigne tester partager versions" },
   { mode: "laboratoire", libelle: "Laboratoire d’évaluation", icone: FlaskConical,
     motsCles: "comparer agents évaluation réponses essai A/B qualité précision preuves hallucinations coûts jetons améliorer" },
+  { mode: "direction", libelle: "Composer une équipe", icone: UsersRound,
+    motsCles: "directeur direction recommander une équipe préférences laboratoire compétences résultats budget agents" },
 ] as const;
 
 const automatisations = MENU_AUTOMATISATIONS.map(({ mode, ...commande }): Commande<ContexteBoard> => ({

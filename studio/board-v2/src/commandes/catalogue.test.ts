@@ -219,8 +219,9 @@ describe("catalogue des commandes du Board", () => {
   it("chaque commande a un identifiant « domaine.action », un libellé français et une catégorie", () => {
     const d = double([carte("A")]);
     const toutes = registre.toutes();
-    expect(toutes.length).toBe(121);
+    expect(toutes.length).toBe(122);
     expect(toutes.find(c => c.id === "carte.laboratoire")).toMatchObject({ niveau: "lecture", libelle: "Laboratoire d’évaluation" });
+    expect(toutes.find(c => c.id === "carte.direction")).toMatchObject({ niveau: "lecture", libelle: "Composer une équipe" });
     for (const c of toutes) {
       expect(c.id).toMatch(/^[a-z]+(\.[a-zA-Z0-9]+)+$/);
       expect(libelleDe(c, ctx(d, ["A"])).length).toBeGreaterThan(3);

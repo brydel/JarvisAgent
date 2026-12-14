@@ -344,7 +344,8 @@ export function Board({ source, charge }: Props) {
           <Automatisations key={source.espace} source={source} objets={etat.objets} initiale={outil.initiale}
             fermer={fermerOutil} execution={outil.execution} orchestre={outil.type === "orchestre"}
             planifier={outil.type === "planifier"} memoire={outil.type === "memoire"}
-            registre={outil.type === "registre"} atelier={outil.type === "atelier"} laboratoire={outil.type === "laboratoire"} />
+            registre={outil.type === "registre"} atelier={outil.type === "atelier"} laboratoire={outil.type === "laboratoire"}
+            direction={outil.type === "direction"} />
         </Suspense>}
         {outil?.type === "connexions" && etat && !presentation && <Suspense fallback={<div role="status" className="rc-attente">Ouverture des connexions…</div>}>
           <Connexions etat={etat} sourceId={outil.sourceId} cibleId={outil.cibleId} demo={source.demo} fermer={fermerOutil}

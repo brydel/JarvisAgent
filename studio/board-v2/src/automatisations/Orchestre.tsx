@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ArrowLeft, BrainCircuit, Check, ChevronRight, CircleDashed, Gauge, LibraryBig, Minus, Plus, RotateCcw, Sparkles, Split, Trash2 } from "lucide-react";
+import { ArrowLeft, BrainCircuit, Check, ChevronRight, CircleDashed, Gauge, LibraryBig, Minus, Plus, RotateCcw, Sparkles, Split, Trash2, UsersRound } from "lucide-react";
 import { COMPETENCES } from "./competences";
 import { retrouver } from "./atelier-moteur";
 import type { VersionAtelier } from "./types";
@@ -20,8 +20,8 @@ function Compteur({ valeur, min, max, moins, plus, modifier }: {
 }
 
 type Props = { plan: PlanOrchestre; titre: string; changer(p: PlanOrchestre): void; lecture: boolean;
-  planifier(): void; memoire(role?: RoleAuto): void; registre(role?: RoleAuto): void; versions: VersionAtelier[] };
-export function Orchestre({ plan, titre, changer, lecture, planifier, memoire, registre, versions }: Props) {
+  diriger(): void; planifier(): void; memoire(role?: RoleAuto): void; registre(role?: RoleAuto): void; versions: VersionAtelier[] };
+export function Orchestre({ plan, titre, changer, lecture, planifier, memoire, registre, versions, diriger }: Props) {
   const [selection, choisir] = useState<RoleAuto>();
   const panneau = useRef<HTMLDivElement>(null);
   const { roles, orchestre: config } = plan;
@@ -57,6 +57,9 @@ export function Orchestre({ plan, titre, changer, lecture, planifier, memoire, r
           {!role && !lecture && <button type="button" className="rp-ouvrir" onClick={planifier}><Sparkles size={15}/>Planifier</button>}
         </div>
       </div>
+      {!role && !lecture && <button type="button" className="rd-ouvrir" onClick={diriger}>
+        <UsersRound size={16}/>Composer une équipe<ChevronRight size={15}/>
+      </button>}
       <button type="button" className="rg-ouvrir" aria-label="Registre de compétences" onClick={() => registre(role)}>
         <LibraryBig size={16}/>{specialisees.length ? <strong>{specialisees.join(", ")}</strong> :
           competence ? COMPETENCES[competence].nom : "Registre de compétences"}

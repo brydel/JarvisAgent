@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, BrainCircuit, Check, FlaskConical, History, LibraryBig, Play, RefreshCw, Sparkles, Workflow, X } from "lucide-react";
+import { ArrowRight, BrainCircuit, Check, FlaskConical, History, LibraryBig, PencilRuler, Play, RefreshCw, Sparkles, UsersRound, Workflow, X } from "lucide-react";
 import { ErreurApi, type Source } from "../api";
 import { operation } from "../conversations/texte";
 import { LIBELLE_TYPE } from "../lib/format";
@@ -10,10 +10,10 @@ import { Accord } from "./Accord";
 import { Orchestre } from "./Orchestre";
 import { MemoireContextuelle } from "./Memoire";
 import { Registre } from "./Registre";
-import { PencilRuler } from "lucide-react";
+import { Direction } from "../direction/Direction";
 import { Atelier } from "./Atelier";
 import { Laboratoire } from "../laboratoire/Laboratoire";
-import type { Amelioration } from "../laboratoire/types";
+import type { Amelioration, ComparaisonEquipe } from "../laboratoire/types";
 import type { VersionAtelier } from "./types";
 import { appliquerVersion } from "./atelier-moteur";
 import { useBibliotheque } from "./bibliotheque";
@@ -33,6 +33,7 @@ import "./memoire.css";
 import "./registre.css";
 import "./atelier.css";
 import "../laboratoire/laboratoire.css";
+import "../direction/direction.css";
 
 interface Props {
   source: Source;
@@ -44,11 +45,13 @@ interface Props {
   registre?: boolean;
   atelier?: boolean;
   laboratoire?: boolean;
+  direction?: boolean;
   execution?: string;
   fermer(): void;
 }
 
 type Brouillon = { plan: PlanAuto; version: number };
+type Conseil = { depuis?: string; comparaison?: ComparaisonEquipe };
 
 function titre(o: ObjetBoard) {
   const t = [o.meta.titre, o.mission?.objectif, o.contenu?.split("\n", 1)[0], LIBELLE_TYPE[o.type]]
@@ -61,13 +64,17 @@ function editer(a: Automatisation | undefined, id: string): PlanAuto {
   return { source_id: id, nom: a.nom, declencheur: a.declencheur, mode: a.mode, conditions: a.conditions, roles: a.roles, active: a.active, orchestre: a.orchestre };
 }
 
-export function Automatisations({ source, objets, initiale, fermer, execution, orchestre, planifier, memoire, registre, atelier, laboratoire }: Props) {
+export function Automatisations({ source, objets, initiale, fermer, execution, orchestre, planifier, memoire, registre, atelier, laboratoire, direction }: Props) {
   const dialogue = useRef<HTMLDialogElement>(null);
   const [etat, poser] = useState<EtatAutomatisations>();
   const [erreur, alerter] = useState("");
   const [occupe, bloquer] = useState(false);
   const [activite, suivre] = useState(!!execution);
-  const [visuel, composer] = useState(!!orchestre || !!planifier || !!memoire || !!registre || !!atelier || !!laboratoire);
+  const [visuel, composer] = useState(!!orchestre || !!planifier || !!memoire || !!registre || !!atelier || !!laboratoire || !!direction);
+  const [conseil, diriger] = useState<Conseil | undefined>(direction ? {} : undefined);
+  const comparaison = conseil?.comparaison;
+  const conseilVisible = !!conseil && !comparaison;
+  const [avantConseil, memoriser] = useState<{ id: string; brouillon?: Brouillon }>();
   const [labo, evaluer] = useState<boolean | VersionAtelier>(!!laboratoire);
   const [essaiModifie, noterEssai] = useState(false);
   const [proposition, suggerer] = useState<Amelioration>();
@@ -110,8 +117,8 @@ export function Automatisations({ source, objets, initiale, fermer, execution, o
     ?? sources.find(o => !o.verrouille)?.id ?? sources[0]?.id ?? "";
   useEffect(() => {
     // Une autre mission peut se terminer pendant la saisie. Garder la carte affichée lors de l’ouverture.
-    if ((intention || contexte || catalogue || fabrication) && etat && id && !sourceId) selectionner(id);
-  }, [intention, contexte, catalogue, fabrication, etat, id, sourceId]);
+    if ((intention || contexte || catalogue || fabrication || conseil) && etat && id && !sourceId) selectionner(id);
+  }, [intention, contexte, catalogue, fabrication, conseil, etat, id, sourceId]);
   const carte = sources.find(o => o.id === id);
   const a = etat?.automatisations.find(item => item.source_id === id);
   const instance = etat?.executions.find(item => item.automatisation_id === a?.id && ouverte(item));
@@ -120,12 +127,13 @@ export function Automatisations({ source, objets, initiale, fermer, execution, o
   const exemple = source.demo && a?.id === "AU-demo-lancement" && a.version === 1;
   const propose = orchestrer(brut, !brouillon && (!a || !!exemple));
   const plan = visuel ? propose : brut;
-  const bibliotheque = useBibliotheque(source, !activite && (fabrication || !!labo || !!catalogue ||
+  const bibliotheque = useBibliotheque(source, !activite && (fabrication || !!labo || !!catalogue || !!conseil ||
     Object.values(plan.orchestre?.memoire ?? {}).some(m => m.atelier)));
   const lectureSeule = !!instance || !carte || !!carte.verrouille;
   const pret = !!a && !brouillon && (!visuel || !!a.orchestre);
   const changer = (parametres: Partial<PlanAuto>) => {
     confirmer(false);
+    memoriser(undefined);
     const suivant = { ...plan, ...parametres };
     const copie = new Map(brouillons);
     if (JSON.stringify(suivant) === JSON.stringify(editer(a, id))) copie.delete(id);
@@ -135,10 +143,20 @@ export function Automatisations({ source, objets, initiale, fermer, execution, o
   const oublier = () => {
     const copie = new Map(brouillons);
     copie.delete(id);
+    memoriser(undefined);
     modifier(copie);
     confirmer(false);
     alerter("");
   };
+  function annulerConseil() {
+    if (avantConseil?.id !== id) return;
+    const copie = new Map(brouillons);
+    if (avantConseil.brouillon) copie.set(id, avantConseil.brouillon);
+    else copie.delete(id);
+    modifier(copie);
+    memoriser(undefined);
+    alerter("");
+  }
 
   useLayoutEffect(() => {
     const d = dialogue.current!;
@@ -174,7 +192,7 @@ export function Automatisations({ source, objets, initiale, fermer, execution, o
   }, [pause]);
   useLayoutEffect(() => {
     if (dialogue.current && !intention) dialogue.current.scrollTop = 0;
-  }, [activite, visuel, intention, contexte, catalogue, fabrication, labo, e?.id, e?.version]);
+  }, [activite, visuel, intention, contexte, catalogue, fabrication, labo, conseil, e?.id, e?.version]);
 
   function sortir() {
     if (ecriture.current) return;
@@ -229,6 +247,7 @@ export function Automatisations({ source, objets, initiale, fermer, execution, o
 
   const apercu = activite ? !!e?.orchestration : visuel;
   function retour() {
+    diriger(undefined);
     creer(false);
     evaluer(false);
     suggerer(undefined);
@@ -245,16 +264,23 @@ export function Automatisations({ source, objets, initiale, fermer, execution, o
   }
   const blocage = instance ? "Une exécution est ouverte sur cette carte. Termine-la ou choisis une autre carte." :
     !carte ? "Choisis une carte disponible." : carte.verrouille ? "Déverrouille la carte ou choisis-en une autre." : "";
+  const [Icone, rubrique] = conseilVisible ? [UsersRound, "Composer une équipe"] as const :
+    fabrication ? [PencilRuler, "Atelier de compétences"] as const :
+    labo || comparaison ? [FlaskConical, "Laboratoire d’évaluation"] as const :
+    catalogue ? [LibraryBig, "Registre de compétences"] as const :
+    contexte ? [BrainCircuit, "Mémoire contextuelle"] as const :
+    intention ? [Sparkles, "Planifier avec Roseline"] as const :
+    [Workflow, visuel && !activite ? "Chef d’orchestre" : "Automatisations"] as const;
   return <dialog ref={dialogue} aria-labelledby="ra-titre" className="cx-dialogue ra-dialogue" data-orchestre={apercu}
     data-planifier={intention} data-memoire={!!contexte} data-registre={!!catalogue && !fabrication && !labo} data-atelier={fabrication}
-    data-laboratoire={!!labo && !fabrication}
+    data-laboratoire={(!!labo || !!comparaison) && !fabrication && !conseilVisible} data-direction={conseilVisible}
     onCancel={ev => { ev.preventDefault(); if (abandon) confirmer(false); else sortir(); }}
     onKeyDown={ev => ev.stopPropagation()}>
     <header className="cx-entete ra-entete">
-      <span>{fabrication ? <PencilRuler size={21} aria-hidden/> : labo ? <FlaskConical size={21} aria-hidden/> : catalogue ? <LibraryBig size={21} aria-hidden/> : contexte ? <BrainCircuit size={21} aria-hidden/> : intention ? <Sparkles size={20} aria-hidden/> : <Workflow size={21} aria-hidden/>}</span>
-      <h2 id="ra-titre" tabIndex={-1}>{fabrication ? "Atelier de compétences" : labo ? "Laboratoire d’évaluation" : catalogue ? "Registre de compétences" : contexte ? "Mémoire contextuelle" : intention ? "Planifier avec Roseline" : visuel && !activite ? "Chef d’orchestre" : "Automatisations"}</h2>
+      <span><Icone size={21} aria-hidden/></span>
+      <h2 id="ra-titre" tabIndex={-1}>{rubrique}</h2>
       {source.demo && <small>Démo</small>}
-      {!intention && !contexte && !catalogue && !fabrication && !labo && <div className="ra-segments" role="group" aria-label="Affichage">
+      {!intention && !contexte && !catalogue && !fabrication && !labo && !conseil && <div className="ra-segments" role="group" aria-label="Affichage">
         <button type="button" disabled={occupe} aria-pressed={!activite && !visuel} onClick={() => { composer(false); onglet(false); }}>Parcours</button>
         <button type="button" disabled={occupe} aria-pressed={!activite && visuel} onClick={() => { composer(true); onglet(false); }}>Orchestre</button>
         <button type="button" disabled={occupe} aria-pressed={activite} onClick={() => onglet(true)}>
@@ -263,11 +289,14 @@ export function Automatisations({ source, objets, initiale, fermer, execution, o
       <button type="button" className="ra-fermer" aria-label="Fermer les automatisations" disabled={occupe} onClick={sortir}><X size={18}/></button>
     </header>
     {!etat && !erreur && !labo && <p className="ra-vide" role="status">Lecture des automatisations…</p>}
-    {labo && <div className="at-registre" hidden={fabrication}>
-      <Laboratoire source={source} sources={sources} titres={titres} initiale={labo === true ? initiale : id}
-        version={labo === true ? undefined : labo} bibliotheque={bibliotheque} modifie={noterEssai}
-        suspendu={abandon || fabrication} occuper={v => { ecriture.current = v; bloquer(v); }}
-        atelier={etat ? (essai, sourceId, comparer) => {
+    {(labo || comparaison) && <div className="at-registre" hidden={fabrication || conseilVisible}>
+      <Laboratoire source={source} sources={sources} titres={titres}
+        initiale={comparaison?.source_id ?? (labo === true ? initiale : id)}
+        version={typeof labo === "boolean" ? undefined : labo} bibliotheque={bibliotheque} modifie={noterEssai}
+        suspendu={abandon || fabrication || conseilVisible} occuper={v => { ecriture.current = v; bloquer(v); }}
+        equipe={comparaison ? { comparaison, retour: () => { noterEssai(false); diriger({ depuis: conseil.depuis }); } } : undefined}
+        direction={etat ? (carte, mission) => { selectionner(carte); diriger({ depuis: mission }); } : undefined}
+        atelier={etat && !comparaison ? (essai, sourceId, comparer) => {
           retester.current = comparer;
           if (titres.has(sourceId)) selectionner(sourceId);
           definirBase(undefined); suggerer(essai); noterFiche(true); creer(true);
@@ -288,7 +317,18 @@ export function Automatisations({ source, objets, initiale, fermer, execution, o
         dialogue.current?.querySelector<HTMLElement>("#ra-titre")?.focus();
       }}
       appliquer={v => { changer(appliquerVersion(baseAtelier?.plan ?? propose, v)); selectionner(id); retour(); }}/>}
-    {etat && !labo && (activite ?
+    {etat && conseil && !!id && <div className="at-registre" hidden={!conseilVisible}>
+      <Direction key={id} source={source} plan={propose} identifiant={a?.id} version={a?.version ?? 0}
+      depuis={conseil.depuis} bibliotheque={bibliotheque}
+      tester={!labo ? essai => diriger({ ...conseil, comparaison: essai }) : undefined}
+      exemple={!!exemple && !brouillon} titre={titres.get(id) ?? id} suspendu={abandon || !conseilVisible}
+      blocage={blocage || (brouillon && brouillon.version !== (a?.version ?? 0) ? "Le plan a changé. Rouvre le parcours." : "")}
+      modifier={noterChoix} retour={() => { diriger(undefined); noterChoix(false); dialogue.current?.querySelector<HTMLElement>("#ra-titre")?.focus(); }}
+      appliquer={p => {
+        if (JSON.stringify(p) !== JSON.stringify(brut)) { changer(p); memoriser({ id, brouillon }); }
+        selectionner(id); retour();
+      }}/></div>}
+    {etat && !labo && (!conseil || !id) && (activite ?
       <Suivi source={source} titres={titres} executions={etat.executions} selection={e} choisir={examiner}/> :
       sources.length && catalogue ? <div className="at-registre" hidden={fabrication}><Registre key={id}
         source={source} plan={propose} titre={titres.get(id) ?? id} bibliotheque={bibliotheque}
@@ -311,6 +351,7 @@ export function Automatisations({ source, objets, initiale, fermer, execution, o
           if (enrichir) consulter(true);
         }}/> :
       sources.length && visuel ? <Orchestre key={id} plan={propose} titre={titres.get(id) ?? id} changer={changer} versions={bibliotheque.versions}
+        diriger={() => { selectionner(id); diriger({}); confirmer(false); }}
         registre={r => { selectionner(id); parcourir(r ?? true); confirmer(false); dialogue.current?.querySelector<HTMLElement>("#ra-titre")?.focus(); }}
         memoire={r => { selectionner(id); consulter(r ?? true); confirmer(false); dialogue.current?.querySelector<HTMLElement>("#ra-titre")?.focus(); }}
         planifier={() => { selectionner(id); planifierAvec(true); confirmer(false); }} lecture={lectureSeule || occupe}/> :
@@ -330,7 +371,7 @@ export function Automatisations({ source, objets, initiale, fermer, execution, o
     {erreur && <div className="cx-erreur" role="alert">{erreur} <button disabled={occupe} onClick={rafraichir}>Actualiser</button></div>}
     {abandon ? <footer className="cx-pied ra-pied"><span>Quitter sans enregistrer les modifications ?</span>
       <button onClick={() => confirmer(false)}>Rester</button><button className="cx-danger" onClick={fermer}>Quitter</button>
-    </footer> : labo || etat && (fabrication || ((intention || contexte || catalogue) && sources.length)) ? null : <footer className="cx-pied ra-pied">
+    </footer> : labo || etat && (fabrication || (conseil && id) || ((intention || contexte || catalogue) && sources.length)) ? null : <footer className="cx-pied ra-pied">
       {activite ? <>
         <button type="button" className="cx-retirer" disabled={occupe} onClick={rafraichir} title="Actualiser" aria-label="Actualiser l’activité">
           <RefreshCw size={16}/><span>Actualiser</span></button>
@@ -347,7 +388,8 @@ export function Automatisations({ source, objets, initiale, fermer, execution, o
           <button className="ra-actif" role="switch" aria-label="Activer l’automatisation" aria-checked={plan.active}
             disabled={lectureSeule || occupe} onClick={() => changer({ active: !plan.active })}>
             <i/>{plan.active ? "Active" : "En pause"}</button>}
-        {brouillon && <button className="ra-annuler" disabled={occupe} onClick={oublier}>Annuler</button>}
+        {avantConseil?.id === id && <button className="ra-annuler" disabled={occupe} onClick={annulerConseil}>Annuler la proposition</button>}
+        {brouillon && avantConseil?.id !== id && <button className="ra-annuler" disabled={occupe} onClick={oublier}>Annuler</button>}
         {instance ? <button className="cx-sauver" onClick={() => onglet(true, instance)}>Suivre<ArrowRight size={16}/></button> :
           pret ? <button className="cx-sauver" disabled={occupe || !plan.active || lectureSeule} onClick={preparer}>
             <Play size={15}/>Préparer</button> : <button className="cx-sauver" disabled={occupe || lectureSeule || !plan.nom.trim()}

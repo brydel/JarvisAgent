@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, Eye, EyeOff, History, PencilLine, Plus, RefreshCw, ScanText, Sparkles, Target } from "lucide-react";
+import { Check, ChevronDown, Eye, EyeOff, History, PencilLine, Plus, RefreshCw, ScanText, Sparkles, Target, UsersRound } from "lucide-react";
 import type { Source } from "../api";
 import { retrouver } from "../automatisations/atelier-moteur";
 import type { Bibliotheque } from "../automatisations/bibliotheque";
@@ -15,7 +15,7 @@ import { Preuves } from "./Preuves";
 import { serviceLaboratoire } from "./service";
 import { EXEMPLE_ID, LOCAL_ID } from "./simulation";
 import { Methode, Synthese } from "./Synthese";
-import { CHOIX, COTES, MOTIFS, type Amelioration, type Cote, type Decision, type Essai, type Historique as Etat,
+import { CHOIX, COTES, MOTIFS, type Amelioration, type ComparaisonEquipe, type Cote, type Decision, type Essai, type Historique as Etat,
   type Lancement, type Paire, type Revision } from "./types";
 
 type Vue = "synthese" | "preuves" | "mesures" | "historique" | "nouveau" | "edition" | "decision" | "ameliorer";
@@ -23,6 +23,8 @@ type Props = {
   source: Source; sources: ObjetBoard[]; initiale?: string; version?: VersionAtelier; titres: Map<string, string>;
   bibliotheque: Bibliotheque; suspendu: boolean; modifie(v: boolean): void; occuper(v: boolean): void;
   atelier?(amelioration: Amelioration, id: string, comparer: (v: VersionAtelier) => void): void;
+  direction?(sourceId: string, missionId: string): void;
+  equipe?: { comparaison: ComparaisonEquipe; retour(): void };
 };
 
 function message(e: unknown) {
@@ -80,8 +82,8 @@ export function Laboratoire(p: Props) {
   const [preuve, examiner] = useState<{ cote: Cote; indice?: number }>({ cote: 0 });
   const [reprise, reprendre] = useState<Essai>();
   const [revision, reviser] = useState<Revision>();
-  const [quitter, confirmerSortie] = useState<"historique" | "nouveau">();
-  const debut = useRef({ id: p.initiale, version: p.version, sources: p.sources });
+  const [quitter, confirmerSortie] = useState<"historique" | "nouveau" | "equipe">();
+  const debut = useRef({ id: p.initiale, version: p.version, sources: p.sources, comparaison: p.equipe?.comparaison });
   const cadre = useRef<HTMLDivElement>(null);
   const lecture = useRef<AbortController | undefined>(undefined);
   const ecriture = useRef(false);
@@ -108,6 +110,7 @@ export function Laboratoire(p: Props) {
       if (controle.signal.aborted) return;
       poser(h);
       const { id, sources, version } = debut.current;
+      if (destination === "initiale" && debut.current.comparaison) { aller("nouveau"); return; }
       if (destination === "historique") {
         afficher(ancien => h.essais.some(e => e.mission_id === ancien?.mission_id) ? ancien : undefined);
         modifie(false); aller("historique"); return;
@@ -215,14 +218,19 @@ export function Laboratoire(p: Props) {
   const local = mid === LOCAL_ID;
   const dernier = essai?.verdicts[0];
   const simulation = essai?.rapports.some(r => r.factice);
-  function naviguer(vers: "historique" | "nouveau") {
+  function naviguer(vers: "historique" | "nouveau" | "equipe") {
     if (local && !quitter) { confirmerSortie(vers); return; }
     if (local) { afficher(undefined); modifie(false); confirmerSortie(undefined); }
-    if (vers === "historique") historique();
+    if (vers === "equipe") p.equipe?.retour();
+    else if (vers === "historique") historique();
     else nouveau();
   }
 
   return <div className="rlab-racine" ref={cadre}>
+    {p.equipe && !suspendu && !quitter && vue !== "nouveau" && vue !== "edition" &&
+      vue !== "decision" && vue !== "ameliorer" &&
+      <button type="button" className="rd-vers-equipe" disabled={occupe} onClick={() => naviguer("equipe")}>
+        <UsersRound size={15}/>Revenir à mon équipe</button>}
     {erreur && <div role="alert" tabIndex={-1} className="cx-erreur">{erreur}
       {vue !== "nouveau" && vue !== "edition" &&
         <button type="button" onClick={historique} disabled={occupe}>Recharger l’historique</button>}</div>}
@@ -232,8 +240,9 @@ export function Laboratoire(p: Props) {
       !etat ? null : vue === "nouveau" || vue === "edition" ?
         <Preparation source={source} service={service} historique={etat} sources={p.sources} titres={p.titres}
           initiale={p.initiale} version={p.version} versions={bibliotheque.versions} reprendre={reprise} revision={revision}
-          edition={vue === "edition"}
-          occupe={occupe} suspendu={suspendu} modifie={modifie} retour={retour} effacerErreur={() => signaler("")}
+          edition={vue === "edition"} comparaison={!reprise && !essai ? p.equipe?.comparaison : undefined}
+          occupe={occupe} suspendu={suspendu} modifie={modifie} retour={!reprise && !essai && p.equipe ? p.equipe.retour : retour}
+          effacerErreur={() => signaler("")}
           lancer={lancer} lire={utiliser}/> :
       vue === "historique" || !essai ?
         <Historique etat={etat} ouvrir={id => void charger("essai", id)} actualiser={historique}
@@ -280,6 +289,13 @@ export function Laboratoire(p: Props) {
             <><Synthese {...resultat} inspecter={inspecter} mesurer={() => aller("mesures")}/>{!masque && <Methode/>}</>}
           {!masque && dernier && <div className="rlab-avis" role="status">
             <Check size={16}/><span>{revelation && <>{revelation} </>}Décision · {CHOIX[dernier.choix]} · {MOTIFS[dernier.motif]} · {dateCourte(dernier.cree)}</span>
+            {!local && p.direction && dernier.motif !== "incertain" && ["a", "b"].includes(dernier.choix)
+              && etat.essais.some(x => x.mission_id === mid)
+              && (!p.equipe || p.equipe.comparaison.source_id === essai.plan.source_id)
+              && p.titres.has(exemple ? "BO-demo-note" : essai.plan.source_id) &&
+              <button type="button" disabled={occupe} onClick={() =>
+                p.direction?.(exemple ? "BO-demo-note" : essai.plan.source_id, essai.mission_id)}>
+                <UsersRound size={15}/>Composer une équipe</button>}
           </div>}
         </section>
         {!suspendu && quitter && <footer className="cx-pied rlab-pied">
