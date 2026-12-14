@@ -88,6 +88,38 @@ describe("sessions du graphe global", () => {
     for (const s of sessions) expect(projection.ids.some((id) => graphe.entites.get(id)?.sessionId === s.id)).toBe(true);
   });
 
+  test("des dizaines de sessions ne masquent pas le second projet d’une même source", () => {
+    const note = fixtureDemo().objets.find(o => o.type === "note")!;
+    const ref = "RF-demo00000001";
+    const cartes = ["A", "B"].map((espace, i) => ({ ...note, espace, contenu: "", meta: { reference_id: ref },
+      id: "BO-partage-" + espace, maj: 1000 + i }));
+    const autres = Array.from({ length: 80 }, (_, i) => ({ ...note, id: "BO-ancien-" + i,
+      contenu: "", meta: {}, espace: "Actif", maj: i }));
+    const sessions = autres.map(o => session("AR-" + o.id, o.espace, [o.id]));
+    // Les voisins des sessions occupent toutes les places restantes avant le second degré de la référence.
+    const liens = autres.slice(40).map((o, i) => ({ id: "LI-" + i, source_id: o.id, cible_id: autres[i]!.id,
+      style: "defaut" as const, libelle: "" }));
+    const graphe = construire({ espace: "global", objets: [...cartes, ...autres], liens }, [], [], sessions);
+    const projection = sousGraphe(graphe, graphe.racines, null, 1, false, true);
+    expect(projection.ids.length).toBeLessThanOrEqual(64);
+    expect(projection.ids).toEqual(expect.arrayContaining([cartes[0]!.id, cartes[1]!.id, ref]));
+    expect(projection.ids.filter(id => id === ref)).toHaveLength(1);
+    expect(projection.relations.filter(r => r.cible === ref)).toHaveLength(2);
+  });
+
+  test("une multitude de projets sans session laisse une place aux sessions et à la sélection", () => {
+    const note = fixtureDemo().objets.find(o => o.type === "note")!;
+    const objets = Array.from({ length: 128 }, (_, i) => ({ ...note, id: "BO-divers-" + i,
+      contenu: "", meta: {}, espace: "Projet " + i, maj: 200 - i }));
+    const sessions = objets.slice(-4).map(o => session("AR-" + o.id, o.espace, [o.id]));
+    const graphe = construire({ espace: "global", objets, liens: [] }, [], [], sessions);
+    const choix = objets[105]!.id;
+    const projection = sousGraphe(graphe, graphe.racines, null, 1, false, true, choix);
+    expect(projection.ids[0]).toEqual(choix);
+    expect(projection.ids.length).toBeLessThanOrEqual(64);
+    for (const s of sessions) expect(projection.ids).toContain(s.objet_ids[0]);
+  });
+
   test("les lots fusionnent appartenances et compteurs sans perdre la pagination", async () => {
     const premier = await grapheGlobalDemo(new SourceDemo());
     const s = premier.sessions[0]!;

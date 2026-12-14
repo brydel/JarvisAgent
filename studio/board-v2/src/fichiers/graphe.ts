@@ -279,16 +279,24 @@ function entrelacer<T>(listes: readonly (readonly T[])[], limite: number): T[] {
 }
 
 function equilibrerRacines(racines: readonly Entite[], limite: number) {
-  const familles = new Map<string, Entite[]>();
+  const groupes = new Map<string, Entite[]>();
+  const premiersParType = new Map<string, Entite[]>();
   const observations: Entite[] = [];
   for (const e of racines) {
     if (e.observation) { observations.push(e); continue; }
-    const famille = e.sessionId ? "session:" + e.sessionId : e.memoire ? "journal" : e.reference ? "reference"
+    const type = e.sessionId ? "session" : e.memoire ? "journal" : e.reference ? "reference"
       : e.type === "mission" || e.type === "dossier" ? e.type : e.objet && estNote(e.objet) ? "note" : "fichier";
-    if (!familles.has(famille)) familles.set(famille, []);
-    familles.get(famille)!.push(e);
+    // Hors session, donner une place à chaque projet avant de détailler le plus actif.
+    const groupe = type + ":" + (e.sessionId ?? e.projet ?? e.objet?.espace ?? "");
+    if (!groupes.has(groupe)) {
+      groupes.set(groupe, []);
+      if (!premiersParType.has(type)) premiersParType.set(type, []);
+      premiersParType.get(type)!.push(e);
+    }
+    groupes.get(groupe)!.push(e);
   }
-  const principaux = entrelacer([...familles.values()], limite);
+  // Quand même un élément par groupe ne tient plus, alterner entre les types.
+  const principaux = entrelacer([...(groupes.size > limite ? premiersParType : groupes).values()], limite);
   return [...principaux, ...observations.slice(0, limite - principaux.length)];
 }
 
